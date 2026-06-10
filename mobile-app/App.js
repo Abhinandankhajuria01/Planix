@@ -83,7 +83,6 @@ function MainTabs() {
       screenOptions={{
         headerStyle: { backgroundColor: '#FFFFFF' },
         headerTintColor: '#1E272E',
-        animation: 'shift',
       }}
     >
       <Tab.Screen name="Projects" component={HomeScreen} />
