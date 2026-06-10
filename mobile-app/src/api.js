@@ -1,8 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Define the Development Backend Server URL.
-// Change this to your computer's local network IP address (e.g. 'http://192.168.1.100:8000') when testing on a physical device.
-export const API_URL = "http://192.168.1.2:8000";
+// Define the Production Backend Server URL hosted on Render.
+export const API_URL = "https://planix-backend1.onrender.com";
 
 export let currentUserToken = null;
 
