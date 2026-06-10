@@ -1,0 +1,24 @@
+# Python virtual environment
+.venv/
+__pycache__/
+*.pyc
+
+# Local databases
+data.db
+data.db-journal
+data.db-shm
+data.db-wal
+
+# Mobile node modules and Expo files
+mobile-app/node_modules/
+mobile-app/.expo/
+mobile-app/dist/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# IDE settings
+.vscode/
+.idea/
+.claude/
