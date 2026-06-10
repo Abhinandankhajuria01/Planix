@@ -24,6 +24,11 @@
     "plugins": [
       "expo-sqlite",
       "@react-native-community/datetimepicker"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "797ee129-3193-4328-b058-efd58d55e1de"
+      }
+    }
   }
 }
