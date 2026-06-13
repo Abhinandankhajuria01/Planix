@@ -4,6 +4,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { getTasks, addTask, deleteTask, updateTaskCompleted } from './api';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { useThemeContext } from './ThemeContext';
 
 export default function TasksScreen() {
     const [tasks, setTasks] = useState([]);
@@ -15,6 +16,8 @@ export default function TasksScreen() {
     const [highPriority, setHighPriority] = useState(false);
     
     const isFocused = useIsFocused();
+    const { theme, isDarkMode } = useThemeContext();
+    const styles = getStyles(theme);
 
     useEffect(() => {
         if (isFocused) loadTasks();
@@ -93,9 +96,9 @@ export default function TasksScreen() {
             <View style={[styles.taskCard, isCompleted && styles.completedCard]}>
                 <TouchableOpacity onPress={() => handleToggleComplete(item)} style={styles.checkBtn}>
                     {isCompleted ? (
-                        <Ionicons name="checkmark-circle" size={26} color="#2ECC71" />
+                        <Ionicons name="checkmark-circle" size={26} color={theme.success} />
                     ) : (
-                        <Ionicons name="ellipse-outline" size={26} color="#7A8B99" />
+                        <Ionicons name="ellipse-outline" size={26} color={theme.textSecondary} />
                     )}
                 </TouchableOpacity>
                 <View style={styles.taskContent}>
@@ -103,26 +106,26 @@ export default function TasksScreen() {
                 <View style={styles.taskMetaRow}>
                     {item.date ? (
                         <View style={styles.metaItem}>
-                            <Ionicons name="calendar-outline" size={14} color="#7A8B99" />
+                            <Ionicons name="calendar-outline" size={14} color={theme.textSecondary} />
                             <Text style={styles.taskMeta}> {item.date}</Text>
                         </View>
                     ) : null}
                     {item.time ? (
                         <View style={styles.metaItem}>
-                            <Ionicons name="time-outline" size={14} color="#7A8B99" />
+                            <Ionicons name="time-outline" size={14} color={theme.textSecondary} />
                             <Text style={styles.taskMeta}> {item.time}</Text>
                         </View>
                     ) : null}
                     {item.high_priority === 1 ? (
                         <View style={styles.metaItem}>
-                            <Ionicons name="alert-circle" size={14} color="#E74C3C" />
+                            <Ionicons name="alert-circle" size={14} color={theme.danger} />
                             <Text style={styles.priorityBadge}> High Priority</Text>
                         </View>
                     ) : null}
                 </View>
             </View>
             <TouchableOpacity onPress={() => handleDeleteTask(item.id)} style={styles.deleteBtn}>
-                <Ionicons name="trash-outline" size={20} color="#E74C3C" />
+                <Ionicons name="trash-outline" size={20} color={theme.danger} />
             </TouchableOpacity>
         </View>
         );
@@ -139,7 +142,7 @@ export default function TasksScreen() {
                     value={desc} 
                     onChangeText={setDesc} 
                     placeholder="What needs to be done?" 
-                    placeholderTextColor="#869187"
+                    placeholderTextColor={theme.textSecondary}
                 />
                 <View style={styles.formRow}>
                     <TextInput 
@@ -147,7 +150,7 @@ export default function TasksScreen() {
                         value={date} 
                         onChangeText={handleDateChange} 
                         placeholder="MM/DD/YY" 
-                        placeholderTextColor="#869187"
+                        placeholderTextColor={theme.textSecondary}
                         keyboardType="numeric"
                         maxLength={8}
                     />
@@ -188,8 +191,8 @@ export default function TasksScreen() {
                                     is24Hour={false}
                                     display="spinner"
                                     onChange={handleTimeChange}
-                                    textColor="#000000"
-                                    themeVariant="light"
+                                    textColor={isDarkMode ? '#FFFFFF' : '#000000'}
+                                    themeVariant={isDarkMode ? "dark" : "light"}
                                     style={{ height: 200 }}
                                 />
                             </View>
@@ -221,34 +224,34 @@ export default function TasksScreen() {
     );
 }
 
-const styles = StyleSheet.create({
+const getStyles = (theme) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: theme.background,
         padding: 16,
     },
     header: {
         fontSize: 24,
         fontWeight: 'bold',
-        color: '#1E272E',
+        color: theme.text,
         marginBottom: 16,
         marginTop: 10,
     },
     formContainer: {
-        backgroundColor: '#F0F4F8',
+        backgroundColor: theme.card,
         borderRadius: 24,
         padding: 16,
         marginBottom: 20,
     },
     mainInput: {
-        backgroundColor: '#FFFFFF',
-        color: '#1E272E',
+        backgroundColor: theme.inputBackground,
+        color: theme.text,
         borderRadius: 12,
         padding: 12,
         fontSize: 15,
         marginBottom: 12,
         borderWidth: 1,
-        borderColor: '#E0E6ED',
+        borderColor: theme.border,
     },
     formRow: {
         flexDirection: 'row',
@@ -259,7 +262,7 @@ const styles = StyleSheet.create({
         marginBottom: 12,
     },
     smallInput: {
-        backgroundColor: '#FFFFFF',
+        backgroundColor: theme.inputBackground,
         borderRadius: 12,
         padding: 10,
         height: 40,
@@ -268,57 +271,57 @@ const styles = StyleSheet.create({
         flex: 1,
         minWidth: '28%',
         borderWidth: 1,
-        borderColor: '#E0E6ED',
-        color: '#1E272E',
+        borderColor: theme.border,
+        color: theme.text,
         fontSize: 13,
         textAlign: 'center',
     },
     timeText: {
-        color: '#1E272E',
+        color: theme.text,
         fontSize: 13,
         textAlign: 'center',
     },
     timePlaceholder: {
-        color: '#869187',
+        color: theme.textSecondary,
         textAlign: 'center',
     },
     checkbox: {
-        backgroundColor: '#FFFFFF',
+        backgroundColor: theme.inputBackground,
         paddingVertical: 10,
         paddingHorizontal: 12,
         height: 40,
         justifyContent: 'center',
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: '#E0E6ED',
+        borderColor: theme.border,
     },
     checkboxActive: {
-        borderColor: '#E74C3C',
-        backgroundColor: 'rgba(231, 76, 60, 0.1)',
+        borderColor: theme.danger,
+        backgroundColor: theme.isDark ? 'rgba(255, 107, 107, 0.1)' : 'rgba(231, 76, 60, 0.1)',
     },
     checkboxText: {
-        color: '#E74C3C',
+        color: theme.danger,
         fontSize: 12,
         fontWeight: 'bold',
     },
     addBtnFull: {
-        backgroundColor: '#0D325E',
+        backgroundColor: theme.primary,
         paddingVertical: 14,
         borderRadius: 12,
         alignItems: 'center',
     },
     addBtnText: {
-        color: '#FFFFFF',
+        color: '#FFFFFF', // keep white text for button
         fontWeight: 'bold',
         fontSize: 15,
     },
     taskCard: {
-        backgroundColor: '#F0F4F8',
+        backgroundColor: theme.card,
         borderRadius: 20,
         padding: 16,
         marginBottom: 12,
         borderLeftWidth: 6,
-        borderLeftColor: '#0D325E',
+        borderLeftColor: theme.primary,
         flexDirection: 'row',
         alignItems: 'center',
     },
@@ -336,17 +339,17 @@ const styles = StyleSheet.create({
     },
     taskDesc: {
         fontSize: 16,
-        color: '#1E272E',
+        color: theme.text,
         marginBottom: 8,
         fontWeight: '500',
     },
     completedCard: {
         opacity: 0.7,
-        borderLeftColor: '#2ECC71',
+        borderLeftColor: theme.success,
     },
     completedText: {
         textDecorationLine: 'line-through',
-        color: '#7A8B99',
+        color: theme.textSecondary,
     },
     taskMetaRow: {
         flexDirection: 'row',
@@ -359,26 +362,26 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     taskMeta: {
-        color: '#7A8B99',
+        color: theme.textSecondary,
         fontSize: 13,
     },
     priorityBadge: {
-        color: '#E74C3C',
+        color: theme.danger,
         fontSize: 13,
         fontWeight: 'bold',
     },
     emptyText: {
-        color: '#7A8B99',
+        color: theme.textSecondary,
         textAlign: 'center',
         marginTop: 20,
     },
     pickerModalOverlay: {
         flex: 1,
         justifyContent: 'flex-end',
-        backgroundColor: 'rgba(0,0,0,0.5)',
+        backgroundColor: theme.overlay,
     },
     pickerModalContainer: {
-        backgroundColor: '#FFFFFF',
+        backgroundColor: theme.background,
         borderTopLeftRadius: 20,
         borderTopRightRadius: 20,
         paddingBottom: Platform.OS === 'ios' ? 40 : 20,
@@ -389,14 +392,14 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         padding: 16,
         borderBottomWidth: 1,
-        borderBottomColor: '#E0E6ED',
+        borderBottomColor: theme.border,
     },
     pickerCancel: {
-        color: '#E74C3C',
+        color: theme.danger,
         fontSize: 16,
     },
     pickerDone: {
-        color: '#0D325E',
+        color: theme.primary,
         fontSize: 16,
         fontWeight: 'bold',
     }

@@ -1,13 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, Alert, LayoutAnimation, Animated } from 'react-native';
+import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, Alert, LayoutAnimation, Animated, Modal } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useIsFocused } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
 import { getProjects, deleteProject } from './api';
+import { useCurrency, CURRENCIES } from './CurrencyContext';
+import { useThemeContext } from './ThemeContext';
 
 export default function HomeScreen({ navigation }) {
     const [projects, setProjects] = useState([]);
     const [loading, setLoading] = useState(true);
     const isFocused = useIsFocused();
+    const { currency, changeCurrency } = useCurrency();
+    const { theme } = useThemeContext();
+    const styles = getStyles(theme);
 
     useEffect(() => {
         if (isFocused) {
@@ -51,10 +57,10 @@ export default function HomeScreen({ navigation }) {
                     <Text style={styles.cardTitle}>{item.title}</Text>
                     <Text style={[
                         styles.cardStatus,
-                        item.status === 'Active' && { color: '#2ECC71' },
-                        item.status === 'Planned' && { color: '#F1C40F' },
-                        item.status === 'Completed' && { color: '#1E272E' },
-                        item.status === 'Terminated' && { color: '#E74C3C' }
+                        item.status === 'Active' && { color: theme.success },
+                        item.status === 'Planned' && { color: theme.warning },
+                        item.status === 'Completed' && { color: theme.text },
+                        item.status === 'Terminated' && { color: theme.danger }
                     ]}>{item.status}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end', justifyContent: 'center' }}>
@@ -62,7 +68,7 @@ export default function HomeScreen({ navigation }) {
                         <Text style={styles.actionText}>Edit</Text>
                     </TouchableOpacity>
                     <TouchableOpacity onPress={() => handleDelete(item.id)} style={styles.actionBtn}>
-                        <Text style={[styles.actionText, { color: '#E74C3C' }]}>Delete</Text>
+                        <Text style={[styles.actionText, { color: theme.danger }]}>Delete</Text>
                     </TouchableOpacity>
                 </View>
             </View>
@@ -73,15 +79,9 @@ export default function HomeScreen({ navigation }) {
         <View style={styles.container}>
             <View style={styles.topRow}>
                 <Text style={styles.header}>All Projects</Text>
-                <TouchableOpacity onPress={async () => {
-                    await AsyncStorage.removeItem('userToken');
-                    navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-                }}>
-                    <Text style={styles.logoutText}>Logout</Text>
-                </TouchableOpacity>
             </View>
             {loading ? (
-                <ActivityIndicator size="large" color="#0D325E" />
+                <ActivityIndicator size="large" color={theme.primary} />
             ) : projects.length === 0 ? (
                 <Text style={styles.emptyText}>No projects yet.</Text>
             ) : (
@@ -103,16 +103,16 @@ export default function HomeScreen({ navigation }) {
     );
 }
 
-const styles = StyleSheet.create({
+const getStyles = (theme) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: theme.background,
         padding: 16,
     },
     header: {
         fontSize: 24,
         fontWeight: 'bold',
-        color: '#1E272E',
+        color: theme.text,
     },
     topRow: {
         flexDirection: 'row',
@@ -122,18 +122,18 @@ const styles = StyleSheet.create({
         marginTop: 10,
     },
     logoutText: {
-        color: '#E74C3C',
+        color: theme.danger,
         fontSize: 16,
         fontWeight: '600',
     },
     emptyText: {
-        color: '#7A8B99',
+        color: theme.textSecondary,
         textAlign: 'center',
         marginTop: 40,
         fontSize: 16,
     },
     card: {
-        backgroundColor: '#F0F4F8',
+        backgroundColor: theme.card,
         borderRadius: 20,
         padding: 20,
         marginBottom: 16,
@@ -142,11 +142,11 @@ const styles = StyleSheet.create({
     cardTitle: {
         fontSize: 18,
         fontWeight: 'bold',
-        color: '#1E272E',
+        color: theme.text,
         marginBottom: 8,
     },
     cardStatus: {
-        color: '#0D325E',
+        color: theme.primary,
         fontSize: 13,
         fontWeight: '600',
         marginBottom: 8,
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
         padding: 4,
     },
     actionText: {
-        color: '#0D325E',
+        color: theme.primary,
         fontSize: 14,
         fontWeight: '600',
     },
@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
         width: 60,
         height: 60,
         borderRadius: 30,
-        backgroundColor: '#0D325E',
+        backgroundColor: theme.primary,
         justifyContent: 'center',
         alignItems: 'center',
         shadowColor: '#000',
@@ -188,5 +188,53 @@ const styles = StyleSheet.create({
         fontSize: 32,
         color: '#FFFFFF',
         lineHeight: 34,
+    },
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: theme.overlay,
+        justifyContent: 'flex-end',
+    },
+    modalContent: {
+        backgroundColor: theme.background,
+        borderTopLeftRadius: 30,
+        borderTopRightRadius: 30,
+        padding: 24,
+        paddingBottom: 40,
+    },
+    modalHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 20,
+    },
+    modalTitle: {
+        fontSize: 22,
+        fontWeight: 'bold',
+        color: theme.text,
+    },
+    sectionTitle: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: theme.textSecondary,
+        marginBottom: 12,
+    },
+    currencyOption: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingVertical: 14,
+        paddingHorizontal: 16,
+        borderRadius: 12,
+        backgroundColor: theme.card,
+        marginBottom: 8,
+    },
+    currencyOptionSelected: {
+        backgroundColor: theme.cardSecondary,
+        borderWidth: 1,
+        borderColor: theme.primary,
+    },
+    currencyText: {
+        fontSize: 16,
+        color: theme.text,
     }
 });

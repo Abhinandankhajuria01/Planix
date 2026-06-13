@@ -3,18 +3,22 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, Animated, I
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { signup, setCurrentUserToken } from './api';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useThemeContext, lightTheme } from './ThemeContext';
 
 export default function SignupScreen({ navigation }) {
+    const [name, setName] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const theme = lightTheme; // Force light mode for signup screen
+    const styles = getStyles(theme);
 
     const handleSignup = async () => {
         try {
-            if (!email || !password) {
+            if (!name || !email || !password) {
                 Alert.alert('Error', 'Please fill all fields');
                 return;
             }
-            const result = await signup(email, password);
+            const result = await signup(name, email, password);
             if (result.token) {
                 setCurrentUserToken(result.token);
                 await AsyncStorage.setItem('userToken', result.token);
@@ -27,7 +31,7 @@ export default function SignupScreen({ navigation }) {
 
     return (
         <LinearGradient
-            colors={['#F5F8FC', '#E1E9F5', '#CDDBED']}
+            colors={[theme.gradientStart, theme.gradientMid, theme.gradientEnd]}
             style={styles.container}
         >
             <KeyboardAvoidingView 
@@ -40,6 +44,14 @@ export default function SignupScreen({ navigation }) {
                     resizeMode="contain"
                 />
                 <View style={styles.card}>
+                    <Text style={styles.label}>Full Name</Text>
+                    <TextInput 
+                        style={styles.input} 
+                        value={name}
+                        onChangeText={setName}
+                        placeholderTextColor={theme.textSecondary}
+                    />
+
                     <Text style={styles.label}>Email</Text>
                     <TextInput 
                         style={styles.input} 
@@ -47,6 +59,7 @@ export default function SignupScreen({ navigation }) {
                         onChangeText={setEmail}
                         autoCapitalize="none"
                         keyboardType="email-address"
+                        placeholderTextColor={theme.textSecondary}
                     />
                     
                     <Text style={styles.label}>Password</Text>
@@ -57,6 +70,7 @@ export default function SignupScreen({ navigation }) {
                         secureTextEntry
                         autoCapitalize="none"
                         autoCorrect={false}
+                        placeholderTextColor={theme.textSecondary}
                     />
                     
                     <TouchableOpacity style={styles.button} onPress={handleSignup}>
@@ -72,20 +86,20 @@ export default function SignupScreen({ navigation }) {
     );
 }
 
-const styles = StyleSheet.create({
+const getStyles = (theme) => StyleSheet.create({
     container: {
         flex: 1,
         padding: 24,
     },
     logo: {
-        width: 380,
-        height: 190,
+        width: 300,
+        height: 150,
         alignSelf: 'center',
-        marginBottom: 5,
-        marginTop: -50,
+        marginBottom: 20,
+        marginTop: -30,
     },
     card: {
-        backgroundColor: '#F0F4F8',
+        backgroundColor: theme.card,
         borderRadius: 24,
         padding: 24,
         shadowColor: '#000',
@@ -96,30 +110,30 @@ const styles = StyleSheet.create({
         borderWidth: 0,
     },
     label: {
-        color: '#7A8B99',
+        color: theme.textSecondary,
         fontSize: 14,
         marginBottom: 8,
         fontWeight: '500',
     },
     input: {
-        backgroundColor: '#FFFFFF',
-        color: '#1E272E',
+        backgroundColor: theme.inputBackground,
+        color: theme.text,
         borderRadius: 16,
         padding: 14,
         fontSize: 16,
         marginBottom: 20,
         borderWidth: 1,
-        borderColor: '#E0E6ED',
+        borderColor: theme.border,
     },
     button: {
-        backgroundColor: '#0D325E',
+        backgroundColor: theme.primary,
         borderRadius: 16,
         padding: 16,
         alignItems: 'center',
         marginTop: 10,
     },
     buttonText: {
-        color: '#FFFFFF',
+        color: '#FFFFFF', // Always white on primary
         fontSize: 16,
         fontWeight: 'bold',
     },
@@ -128,7 +142,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     linkText: {
-        color: '#0D325E',
+        color: theme.primary,
         fontSize: 14,
         fontWeight: '600',
     }

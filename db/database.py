@@ -111,6 +111,41 @@ def init_db():
                 FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
             )
         ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS project_payments (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                amount TEXT NOT NULL,
+                category TEXT NOT NULL,
+                description TEXT,
+                date TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+            )
+        ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS member_logs (
+                id TEXT PRIMARY KEY,
+                member_id TEXT NOT NULL,
+                type TEXT NOT NULL,
+                amount TEXT DEFAULT '0',
+                date TEXT NOT NULL,
+                description TEXT,
+                FOREIGN KEY(member_id) REFERENCES project_members(id) ON DELETE CASCADE
+            )
+        ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS project_photos (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                photo_uri TEXT NOT NULL,
+                description TEXT,
+                date_added TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+            )
+        ''')
     else:
         # PostgreSQL schema creation
         cursor.execute('''
@@ -185,6 +220,41 @@ def init_db():
             )
         ''')
 
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS project_payments (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                amount TEXT NOT NULL,
+                category TEXT NOT NULL,
+                description TEXT,
+                date TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+            )
+        ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS member_logs (
+                id TEXT PRIMARY KEY,
+                member_id TEXT NOT NULL,
+                type TEXT NOT NULL,
+                amount TEXT DEFAULT '0',
+                date TEXT NOT NULL,
+                description TEXT,
+                FOREIGN KEY(member_id) REFERENCES project_members(id) ON DELETE CASCADE
+            )
+        ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS project_photos (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                photo_uri TEXT NOT NULL,
+                description TEXT,
+                date_added TEXT NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+            )
+        ''')
+
     conn.commit()
     conn.close()
 
@@ -218,7 +288,7 @@ def create_user(email, name, password):
                 (email, name, sqlite3.Binary(key), sqlite3.Binary(salt))
             )
         conn.commit()
-        return True, "User created successfully."
+        return True, {"name": name}
     except Exception as e:
         # Check integrity error for duplicate email
         err_msg = str(e)
@@ -235,9 +305,9 @@ def verify_user(email, password):
     marker = "%s" if DATABASE_URL else "?"
     cursor.execute(f"SELECT password_hash, salt FROM users WHERE email = {marker}", (email,))
     row = cursor.fetchone()
-    conn.close()
     
     if not row:
+        conn.close()
         return False
         
     stored_hash = bytes(row["password_hash"])
@@ -248,8 +318,60 @@ def verify_user(email, password):
     if key == stored_hash:
         global CURRENT_USER_EMAIL
         CURRENT_USER_EMAIL = email
-        return True
+        
+        # Fetch the name to return it
+        cursor.execute(f"SELECT name FROM users WHERE email = {marker}", (email,))
+        name_row = cursor.fetchone()
+        
+        conn.close()
+        return {"name": name_row["name"]}
+        
+    conn.close()
     return False
+
+def update_user_name(email, new_name):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    marker = "%s" if DATABASE_URL else "?"
+    cursor.execute(f"UPDATE users SET name = {marker} WHERE email = {marker}", (new_name, email))
+    conn.commit()
+    conn.close()
+
+def update_user_password(email, old_password, new_password):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    marker = "%s" if DATABASE_URL else "?"
+    
+    cursor.execute(f"SELECT password_hash, salt FROM users WHERE email = {marker}", (email,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return False, "User not found"
+        
+    stored_hash = bytes(row["password_hash"])
+    salt = bytes(row["salt"])
+    
+    key, _ = hash_password(old_password, salt)
+    if key != stored_hash:
+        conn.close()
+        return False, "Incorrect current password"
+        
+    new_key, new_salt = hash_password(new_password)
+    
+    if DATABASE_URL:
+        cursor.execute(
+            f"UPDATE users SET password_hash = {marker}, salt = {marker} WHERE email = {marker}",
+            (memoryview(new_key), memoryview(new_salt), email)
+        )
+    else:
+        cursor.execute(
+            f"UPDATE users SET password_hash = {marker}, salt = {marker} WHERE email = {marker}",
+            (sqlite3.Binary(new_key), sqlite3.Binary(new_salt), email)
+        )
+        
+    conn.commit()
+    conn.close()
+    return True, "Password updated successfully"
 
 def logout():
     global CURRENT_USER_EMAIL
@@ -407,10 +529,42 @@ def get_all_projects():
     marker = "%s" if DATABASE_URL else "?"
     cursor.execute(f"SELECT * FROM projects WHERE user_email = {marker}", (CURRENT_USER_EMAIL,))
     rows = cursor.fetchall()
-    conn.close()
     
     projects = []
     for r in list(rows):
+        proj_id = r["id"]
+        
+        # Calculate material, labour, other costs from payments
+        cursor.execute(f"SELECT amount, category FROM project_payments WHERE project_id = {marker}", (proj_id,))
+        payments = cursor.fetchall()
+        material_cost = 0.0
+        labour_cost = 0.0
+        other_expenses = 0.0
+        for p in payments:
+            try:
+                amt = float(p["amount"])
+            except (ValueError, TypeError):
+                amt = 0.0
+            cat = (p["category"] or "").strip().lower()
+            if cat == "material":
+                material_cost += amt
+            elif cat == "labour":
+                labour_cost += amt
+            else:
+                other_expenses += amt
+                
+        # Calculate worker payments and add to labour cost
+        cursor.execute(f"SELECT ml.amount FROM member_logs ml JOIN project_members pm ON ml.member_id = pm.id WHERE pm.project_id = {marker} AND ml.type = 'payment'", (proj_id,))
+        worker_payments = cursor.fetchall()
+        for wp in worker_payments:
+            try:
+                amt = float(wp["amount"])
+            except (ValueError, TypeError):
+                amt = 0.0
+            labour_cost += amt
+            
+        spent = material_cost + labour_cost + other_expenses
+        
         projects.append({
             "id": r["id"],
             "title": r["title"],
@@ -422,9 +576,13 @@ def get_all_projects():
             "client_name": r["client_name"],
             "client_contact": r["client_contact"],
             "budget": r["budget"],
-            "spent": r["spent"],
+            "spent": str(int(spent) if spent.is_integer() else spent),
+            "material_cost": str(int(material_cost) if material_cost.is_integer() else material_cost),
+            "labour_cost": str(int(labour_cost) if labour_cost.is_integer() else labour_cost),
+            "other_expenses": str(int(other_expenses) if other_expenses.is_integer() else other_expenses),
             "team": r["team"]
         })
+    conn.close()
     return projects
 
 def save_project(proj):
@@ -486,10 +644,29 @@ def get_project_members(project_id):
     marker = "%s" if DATABASE_URL else "?"
     cursor.execute(f"SELECT * FROM project_members WHERE project_id = {marker}", (project_id,))
     rows = cursor.fetchall()
-    conn.close()
     
     members = []
     for r in list(rows):
+        member_id = r["id"]
+        # Fetch logs to calculate shifts_done, holidays, money_paid
+        cursor.execute(f"SELECT type, amount FROM member_logs WHERE member_id = {marker}", (member_id,))
+        logs = cursor.fetchall()
+        
+        if len(logs) > 0:
+            shifts_done = sum(1 for l in logs if l["type"] == "shift")
+            holidays = sum(1 for l in logs if l["type"] == "holiday")
+            money_paid = 0
+            for l in logs:
+                if l["type"] == "payment":
+                    try:
+                        money_paid += int(float(l["amount"]))
+                    except (ValueError, TypeError):
+                        pass
+        else:
+            shifts_done = r["shifts_done"] if r["shifts_done"] is not None else 0
+            holidays = r["holidays"] if r["holidays"] is not None else 0
+            money_paid = r["money_paid"] if r["money_paid"] is not None else 0
+            
         members.append({
             "id": r["id"],
             "project_id": r["project_id"],
@@ -498,10 +675,11 @@ def get_project_members(project_id):
             "contact_info": r["contact_info"],
             "total_shifts": r["total_shifts"],
             "shift_rate": r["shift_rate"],
-            "shifts_done": r["shifts_done"],
-            "holidays": r["holidays"],
-            "money_paid": r["money_paid"]
+            "shifts_done": shifts_done,
+            "holidays": holidays,
+            "money_paid": money_paid
         })
+    conn.close()
     return members
 
 def save_project_member(member):
@@ -557,6 +735,157 @@ def delete_project_member(member_id):
     
     marker = "%s" if DATABASE_URL else "?"
     cursor.execute(f"DELETE FROM project_members WHERE id = {marker}", (member_id,))
+    conn.commit()
+    conn.close()
+
+# --- PROJECT PAYMENTS HELPERS ---
+
+def get_project_payments(project_id):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    marker = "%s" if DATABASE_URL else "?"
+    cursor.execute(f"SELECT * FROM project_payments WHERE project_id = {marker} ORDER BY date DESC", (project_id,))
+    rows = cursor.fetchall()
+    conn.close()
+    
+    payments = []
+    for r in list(rows):
+        payments.append({
+            "id": r["id"],
+            "project_id": r["project_id"],
+            "amount": r["amount"],
+            "category": r["category"],
+            "description": r["description"],
+            "date": r["date"]
+        })
+    return payments
+
+def save_project_payment(payment):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    if DATABASE_URL:
+        cursor.execute('''
+            INSERT INTO project_payments (id, project_id, amount, category, description, date)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+                amount = EXCLUDED.amount,
+                category = EXCLUDED.category,
+                description = EXCLUDED.description,
+                date = EXCLUDED.date
+        ''', (payment["id"], payment["project_id"], payment["amount"], payment["category"], payment.get("description", ""), payment["date"]))
+    else:
+        cursor.execute('''
+            INSERT OR REPLACE INTO project_payments (id, project_id, amount, category, description, date)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ''', (payment["id"], payment["project_id"], payment["amount"], payment["category"], payment.get("description", ""), payment["date"]))
+    conn.commit()
+    conn.close()
+
+def delete_project_payment(payment_id):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    marker = "%s" if DATABASE_URL else "?"
+    cursor.execute(f"DELETE FROM project_payments WHERE id = {marker}", (payment_id,))
+    conn.commit()
+    conn.close()
+
+# --- MEMBER LOGS HELPERS ---
+
+def get_member_logs(member_id):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    marker = "%s" if DATABASE_URL else "?"
+    cursor.execute(f"SELECT * FROM member_logs WHERE member_id = {marker} ORDER BY date DESC", (member_id,))
+    rows = cursor.fetchall()
+    conn.close()
+    
+    logs = []
+    for r in list(rows):
+        logs.append({
+            "id": r["id"],
+            "member_id": r["member_id"],
+            "type": r["type"],
+            "amount": r["amount"],
+            "date": r["date"],
+            "description": r["description"]
+        })
+    return logs
+
+def save_member_log(log):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    if DATABASE_URL:
+        cursor.execute('''
+            INSERT INTO member_logs (id, member_id, type, amount, date, description)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+                type = EXCLUDED.type,
+                amount = EXCLUDED.amount,
+                date = EXCLUDED.date,
+                description = EXCLUDED.description
+        ''', (log["id"], log["member_id"], log["type"], log.get("amount", "0"), log["date"], log.get("description", "")))
+    else:
+        cursor.execute('''
+            INSERT OR REPLACE INTO member_logs (id, member_id, type, amount, date, description)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ''', (log["id"], log["member_id"], log["type"], log.get("amount", "0"), log["date"], log.get("description", "")))
+    conn.commit()
+    conn.close()
+
+def delete_member_log(log_id):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    marker = "%s" if DATABASE_URL else "?"
+    cursor.execute(f"DELETE FROM member_logs WHERE id = {marker}", (log_id,))
+    conn.commit()
+    conn.close()
+
+# --- SITE PHOTOS HELPERS ---
+
+def get_project_photos(project_id):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    marker = "%s" if DATABASE_URL else "?"
+    cursor.execute(f"SELECT * FROM project_photos WHERE project_id = {marker} ORDER BY date_added DESC", (project_id,))
+    rows = cursor.fetchall()
+    conn.close()
+    
+    photos = []
+    for r in list(rows):
+        photos.append({
+            "id": r["id"],
+            "project_id": r["project_id"],
+            "photo_uri": r["photo_uri"],
+            "description": r["description"],
+            "date_added": r["date_added"]
+        })
+    return photos
+
+def save_project_photo(photo):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    if DATABASE_URL:
+        cursor.execute('''
+            INSERT INTO project_photos (id, project_id, photo_uri, description, date_added)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+                photo_uri = EXCLUDED.photo_uri,
+                description = EXCLUDED.description,
+                date_added = EXCLUDED.date_added
+        ''', (photo["id"], photo["project_id"], photo["photo_uri"], photo.get("description", ""), photo["date_added"]))
+    else:
+        cursor.execute('''
+            INSERT OR REPLACE INTO project_photos (id, project_id, photo_uri, description, date_added)
+            VALUES (?, ?, ?, ?, ?)
+        ''', (photo["id"], photo["project_id"], photo["photo_uri"], photo.get("description", ""), photo["date_added"]))
+    conn.commit()
+    conn.close()
+
+def delete_project_photo(photo_id):
+    conn = get_connection()
+    cursor = get_cursor(conn)
+    marker = "%s" if DATABASE_URL else "?"
+    cursor.execute(f"DELETE FROM project_photos WHERE id = {marker}", (photo_id,))
     conn.commit()
     conn.close()
 

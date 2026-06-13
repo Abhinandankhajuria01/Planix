@@ -1,18 +1,40 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, Alert, Platform, Linking } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, Alert, Platform, Linking, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { useIsFocused } from '@react-navigation/native';
-import { getTasksForProject, getProjectMembers, addProjectMember, addTask, updateProject } from './api';
+import { 
+    getTasksForProject, 
+    getProjectMembers, 
+    addProjectMember, 
+    addTask, 
+    updateProject,
+    getProjects,
+    getProjectPayments,
+    addProjectPayment,
+    deleteProjectPayment,
+    getProjectPhotos,
+    addProjectPhoto,
+    deleteProjectPhoto
+} from './api';
+import { generateProjectReportHtml } from './reportGenerator';
+import { exportPdf } from './pdfExporter';
+import { useCurrency } from './CurrencyContext';
+import { useThemeContext } from './ThemeContext';
 
 export default function ProjectDetailScreen({ route, navigation }) {
     const [currentProject, setCurrentProject] = useState(route.params.project);
     const [tasks, setTasks] = useState([]);
     const [members, setMembers] = useState([]);
+    const [payments, setPayments] = useState([]);
+    const [photos, setPhotos] = useState([]);
     const isFocused = useIsFocused();
+    const { currency } = useCurrency();
+    const { theme } = useThemeContext();
+    const styles = getStyles(theme);
     
     // UI State for modals
     const [memberModalVisible, setMemberModalVisible] = useState(false);
@@ -23,6 +45,13 @@ export default function ProjectDetailScreen({ route, navigation }) {
     const [taskModalVisible, setTaskModalVisible] = useState(false);
     const [newTaskDesc, setNewTaskDesc] = useState('');
 
+    const [paymentModalVisible, setPaymentModalVisible] = useState(false);
+    const [newPaymentData, setNewPaymentData] = useState({
+        amount: '', category: 'Material', description: '', date: new Date().toLocaleDateString('en-GB')
+    });
+
+    const [exportModalVisible, setExportModalVisible] = useState(false);
+
     useEffect(() => {
         if (isFocused) {
             loadData();
@@ -30,21 +59,45 @@ export default function ProjectDetailScreen({ route, navigation }) {
         navigation.setOptions({
             headerTitle: '',
             headerBackTitle: 'Back to Projects',
-            headerTintColor: '#0D325E',
-            headerStyle: { backgroundColor: '#FFFFFF' },
+            headerTintColor: theme.primary,
+            headerStyle: { backgroundColor: theme.card },
             headerRight: () => (
                 <TouchableOpacity onPress={() => navigation.navigate('ProjectForm', { project: currentProject })}>
-                    <Ionicons name="pencil-outline" size={24} color="#0D325E" />
+                    <Ionicons name="pencil-outline" size={24} color={theme.primary} />
                 </TouchableOpacity>
             )
         });
-    }, [isFocused, currentProject, navigation]);
+    }, [isFocused, currentProject, navigation, theme]);
 
     const loadData = async () => {
         const t = await getTasksForProject(currentProject.id);
         const m = await getProjectMembers(currentProject.id);
         setTasks(t);
         setMembers(m);
+
+        try {
+            const p = await getProjectPayments(currentProject.id);
+            setPayments(p);
+        } catch (err) {
+            console.error("Error loading payments:", err);
+        }
+
+        try {
+            const ph = await getProjectPhotos(currentProject.id);
+            setPhotos(ph);
+        } catch (err) {
+            console.error("Error loading photos:", err);
+        }
+
+        try {
+            const projects = await getProjects();
+            const updatedProj = projects.find(proj => proj.id === currentProject.id);
+            if (updatedProj) {
+                setCurrentProject(updatedProj);
+            }
+        } catch (err) {
+            console.error("Error refreshing project details:", err);
+        }
     };
 
     const handleAddMember = async () => {
@@ -61,6 +114,74 @@ export default function ProjectDetailScreen({ route, navigation }) {
         setTaskModalVisible(false);
         setNewTaskDesc('');
         loadData();
+    };
+
+    const handleAddPayment = async () => {
+        if (!newPaymentData.amount.trim() || isNaN(parseFloat(newPaymentData.amount))) {
+            Alert.alert("Error", "Please enter a valid amount.");
+            return;
+        }
+        await addProjectPayment(currentProject.id, newPaymentData);
+        setPaymentModalVisible(false);
+        setNewPaymentData({
+            amount: '', category: 'Material', description: '', date: new Date().toLocaleDateString('en-GB')
+        });
+        loadData();
+    };
+
+    const handleDeletePayment = async (id) => {
+        Alert.alert(
+            "Delete Payment",
+            "Are you sure you want to delete this payment?",
+            [
+                { text: "Cancel", style: "cancel" },
+                { text: "Delete", style: "destructive", onPress: async () => {
+                    await deleteProjectPayment(id);
+                    loadData();
+                }}
+            ]
+        );
+    };
+
+    const handleAddPhoto = async () => {
+        try {
+            const result = await DocumentPicker.getDocumentAsync({
+                type: 'image/*',
+                copyToCacheDirectory: true
+            });
+            if (!result.canceled && result.assets && result.assets.length > 0) {
+                const asset = result.assets[0];
+                await addProjectPhoto(currentProject.id, {
+                    photo_uri: asset.uri,
+                    description: asset.name || "Site Photo",
+                    date_added: new Date().toLocaleDateString('en-GB')
+                });
+                loadData();
+                Alert.alert('Success', 'Photo uploaded successfully!');
+            }
+        } catch (err) {
+            Alert.alert('Error uploading photo', err.message);
+        }
+    };
+
+    const handleDeletePhoto = async (id) => {
+        Alert.alert(
+            "Delete Photo",
+            "Are you sure you want to delete this photo?",
+            [
+                { text: "Cancel", style: "cancel" },
+                { text: "Delete", style: "destructive", onPress: async () => {
+                    await deleteProjectPhoto(id);
+                    loadData();
+                }}
+            ]
+        );
+    };
+
+    const handleExportReport = async (option) => {
+        setExportModalVisible(false);
+        const html = generateProjectReportHtml(currentProject, tasks, members, payments, currency.symbol);
+        await exportPdf(html, `${currentProject.title}_Report`, option);
     };
 
     const pickDocument = async (field) => {
@@ -123,6 +244,10 @@ export default function ProjectDetailScreen({ route, navigation }) {
         }
     };
 
+    const budget = parseFloat(currentProject.budget || 0);
+    const spent = parseFloat(currentProject.spent || 0);
+    const profit = budget - spent;
+
     return (
         <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
             {/* Header */}
@@ -133,24 +258,17 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 {/* Column 1 */}
                 <View style={styles.metaCol}>
                     <View style={styles.metaItem}>
-                        <Ionicons name="location-outline" size={16} color="#7A8B99" style={styles.metaIcon} />
+                        <Ionicons name="location-outline" size={16} color={theme.textSecondary} style={styles.metaIcon} />
                         <View>
                             <Text style={styles.metaLabel}>Location</Text>
                             <Text style={styles.metaValue}>{currentProject.location || 'N/A'}</Text>
                         </View>
                     </View>
                     <View style={styles.metaItem}>
-                        <Ionicons name="time-outline" size={16} color="#7A8B99" style={styles.metaIcon} />
+                        <Ionicons name="time-outline" size={16} color={theme.textSecondary} style={styles.metaIcon} />
                         <View>
                             <Text style={styles.metaLabel}>Start Date</Text>
                             <Text style={styles.metaValue}>{currentProject.start_date || 'N/A'}</Text>
-                        </View>
-                    </View>
-                    <View style={styles.metaItem}>
-                        <Ionicons name="cash-outline" size={16} color="#7A8B99" style={styles.metaIcon} />
-                        <View>
-                            <Text style={styles.metaLabel}>Budget</Text>
-                            <Text style={styles.metaValue}>${currentProject.budget || '0'}</Text>
                         </View>
                     </View>
                 </View>
@@ -158,41 +276,105 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 {/* Column 2 */}
                 <View style={styles.metaCol}>
                     <View style={styles.metaItem}>
-                        <Ionicons name="checkmark-circle-outline" size={16} color="#7A8B99" style={styles.metaIcon} />
+                        <Ionicons name="checkmark-circle-outline" size={16} color={theme.textSecondary} style={styles.metaIcon} />
                         <View>
                             <Text style={styles.metaLabel}>Status</Text>
-                            <Text style={styles.metaValue}>{currentProject.status}</Text>
+                            <Text style={[
+                                styles.metaValue,
+                                currentProject.status === 'Active' && { color: theme.success },
+                                currentProject.status === 'Planned' && { color: theme.warning },
+                                currentProject.status === 'Terminated' && { color: theme.danger }
+                            ]}>{currentProject.status}</Text>
                         </View>
                     </View>
                     <View style={styles.metaItem}>
-                        <Ionicons name="calendar-outline" size={16} color="#7A8B99" style={styles.metaIcon} />
+                        <Ionicons name="calendar-outline" size={16} color={theme.textSecondary} style={styles.metaIcon} />
                         <View>
                             <Text style={styles.metaLabel}>Deadline</Text>
                             <Text style={styles.metaValue}>{currentProject.deadline || 'No Deadline'}</Text>
-                        </View>
-                    </View>
-                    <View style={styles.metaItem}>
-                        <Ionicons name="pie-chart-outline" size={16} color="#7A8B99" style={styles.metaIcon} />
-                        <View>
-                            <Text style={styles.metaLabel}>Spent</Text>
-                            <Text style={styles.metaValue}>${currentProject.amount_spent || '0'}</Text>
                         </View>
                     </View>
                 </View>
             </View>
 
             {/* Client info below grid */}
-            <View style={[styles.metaItem, { marginBottom: 24 }]}>
-                <Ionicons name="person-outline" size={16} color="#7A8B99" style={styles.metaIcon} />
+            <View style={[styles.metaItem, { marginBottom: 20 }]}>
+                <Ionicons name="person-outline" size={16} color={theme.textSecondary} style={styles.metaIcon} />
                 <View>
                     <Text style={styles.metaLabel}>Client</Text>
                     <Text style={styles.metaValue}>{currentProject.client_name || 'Internal (N/A)'}</Text>
                 </View>
             </View>
 
+            {/* Profit Tracker card */}
+            <View style={styles.profitCard}>
+                <Text style={styles.cardHeader}>Profit Tracker</Text>
+                
+                <View style={styles.mainMetrics}>
+                    <View style={styles.metricItemBox}>
+                        <Text style={styles.metricLabelText}>Budget</Text>
+                        <Text style={[styles.metricValText, { color: theme.primary }]}>{currency.symbol}{budget.toLocaleString()}</Text>
+                    </View>
+                    <View style={styles.metricItemBox}>
+                        <Text style={styles.metricLabelText}>Spent</Text>
+                        <Text style={[styles.metricValText, { color: theme.warning }]}>{currency.symbol}{spent.toLocaleString()}</Text>
+                    </View>
+                    <View style={styles.metricItemBox}>
+                        <Text style={styles.metricLabelText}>Profit Left</Text>
+                        <Text style={[styles.metricValText, { color: profit >= 0 ? theme.success : theme.danger }]}>
+                            {currency.symbol}{profit.toLocaleString()}
+                        </Text>
+                    </View>
+                </View>
+
+                <View style={styles.divider} />
+
+                <Text style={styles.breakdownTitle}>Cost Breakdown</Text>
+                <View style={styles.breakdownGrid}>
+                    <View style={styles.breakdownItem}>
+                        <Text style={styles.breakdownLabel}>Material Cost</Text>
+                        <Text style={styles.breakdownVal}>{currency.symbol}{parseFloat(currentProject.material_cost || 0).toLocaleString()}</Text>
+                    </View>
+                    <View style={styles.breakdownItem}>
+                        <Text style={styles.breakdownLabel}>Labour Cost</Text>
+                        <Text style={styles.breakdownVal}>{currency.symbol}{parseFloat(currentProject.labour_cost || 0).toLocaleString()}</Text>
+                    </View>
+                    <View style={styles.breakdownItem}>
+                        <Text style={styles.breakdownLabel}>Other Expenses</Text>
+                        <Text style={styles.breakdownVal}>{currency.symbol}{parseFloat(currentProject.other_expenses || 0).toLocaleString()}</Text>
+                    </View>
+                </View>
+            </View>
+
+            {/* Payments & Invoices Section */}
+            <View style={styles.sectionHeader}>
+                <Ionicons name="receipt-outline" size={20} color={theme.text} style={styles.sectionIcon} />
+                <Text style={styles.sectionTitle}>Payments & Expenses</Text>
+                <TouchableOpacity style={styles.addBtn} onPress={() => setPaymentModalVisible(true)}>
+                    <Text style={styles.addBtnText}>+ Add</Text>
+                </TouchableOpacity>
+            </View>
+            <View style={styles.listContainer}>
+                {payments.length === 0 ? <Text style={styles.emptyText}>No payments logged yet.</Text> : null}
+                {payments.map(p => (
+                    <View key={p.id} style={styles.paymentCard}>
+                        <View style={styles.paymentInfo}>
+                            <Text style={styles.paymentDesc}>{p.description || 'No description'}</Text>
+                            <Text style={styles.paymentMeta}>{p.date} • <Text style={styles.categoryPill}>{p.category}</Text></Text>
+                        </View>
+                        <View style={styles.paymentRight}>
+                            <Text style={styles.paymentAmount}>{currency.symbol}{parseFloat(p.amount).toLocaleString()}</Text>
+                            <TouchableOpacity onPress={() => handleDeletePayment(p.id)} style={styles.deleteBtn}>
+                                <Ionicons name="trash-outline" size={16} color={theme.danger} />
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                ))}
+            </View>
+
             {/* Team Members Section */}
             <View style={styles.sectionHeader}>
-                <Ionicons name="people-outline" size={20} color="#1E272E" style={styles.sectionIcon} />
+                <Ionicons name="people-outline" size={20} color={theme.text} style={styles.sectionIcon} />
                 <Text style={styles.sectionTitle}>Team Members</Text>
                 <TouchableOpacity style={styles.addBtn} onPress={() => setMemberModalVisible(true)}>
                     <Text style={styles.addBtnText}>+ Add</Text>
@@ -207,20 +389,20 @@ export default function ProjectDetailScreen({ route, navigation }) {
                             <View style={styles.memberMetaRow}>
                                 {m.contact_info ? (
                                     <View style={styles.memberMetaItem}>
-                                        <Ionicons name="mail-outline" size={12} color="#7A8B99" />
+                                        <Ionicons name="mail-outline" size={12} color={theme.textSecondary} />
                                         <Text style={styles.memberMeta}> {m.contact_info}</Text>
                                     </View>
                                 ) : null}
                                 {m.total_shifts ? (
                                     <View style={styles.memberMetaItem}>
-                                        <Ionicons name="time-outline" size={12} color="#7A8B99" />
+                                        <Ionicons name="time-outline" size={12} color={theme.textSecondary} />
                                         <Text style={styles.memberMeta}> Shifts: {m.total_shifts}</Text>
                                     </View>
                                 ) : null}
                                 {m.shift_rate ? (
                                     <View style={styles.memberMetaItem}>
-                                        <Ionicons name="cash-outline" size={12} color="#7A8B99" />
-                                        <Text style={styles.memberMeta}> Rate: ${m.shift_rate}/shift</Text>
+                                        <Ionicons name="cash-outline" size={12} color={theme.textSecondary} />
+                                        <Text style={styles.memberMeta}> Rate: {currency.symbol}{m.shift_rate}/shift</Text>
                                     </View>
                                 ) : null}
                             </View>
@@ -229,9 +411,32 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 ))}
             </View>
 
+            {/* Site Photos Section */}
+            <View style={styles.sectionHeader}>
+                <Ionicons name="images-outline" size={20} color={theme.text} style={styles.sectionIcon} />
+                <Text style={styles.sectionTitle}>Site Photos</Text>
+                <TouchableOpacity style={styles.addBtn} onPress={handleAddPhoto}>
+                    <Text style={styles.addBtnText}>+ Upload</Text>
+                </TouchableOpacity>
+            </View>
+            <View style={styles.listContainer}>
+                {photos.length === 0 ? <Text style={styles.emptyText}>No site photos uploaded yet.</Text> : null}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.photoGallery}>
+                    {photos.map(ph => (
+                        <View key={ph.id} style={styles.photoContainer}>
+                            <Image source={{ uri: ph.photo_uri }} style={styles.photoImage} />
+                            <Text style={styles.photoDesc} numberOfLines={1}>{ph.description}</Text>
+                            <TouchableOpacity onPress={() => handleDeletePhoto(ph.id)} style={styles.deletePhotoIcon}>
+                                <Ionicons name="close-circle" size={20} color={theme.danger} />
+                            </TouchableOpacity>
+                        </View>
+                    ))}
+                </ScrollView>
+            </View>
+
             {/* Documents Section */}
             <View style={styles.sectionHeader}>
-                <Ionicons name="document-text-outline" size={20} color="#1E272E" style={styles.sectionIcon} />
+                <Ionicons name="document-text-outline" size={20} color={theme.text} style={styles.sectionIcon} />
                 <Text style={styles.sectionTitle}>Documents</Text>
             </View>
             <View style={styles.listContainer}>
@@ -256,24 +461,30 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 )}
             </View>
 
-            {/* Description at the bottom */}
+            {/* Description */}
             <View style={styles.descBlock}>
                 <Text style={styles.descLabel}>Description:</Text>
                 <Text style={styles.descText}>{currentProject.description || 'No description provided.'}</Text>
             </View>
+
+            {/* Export PDF Report Button */}
+            <TouchableOpacity style={styles.exportReportBtn} onPress={() => setExportModalVisible(true)}>
+                <Ionicons name="document-attach-outline" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
+                <Text style={styles.exportReportBtnText}>Generate & Export PDF Report</Text>
+            </TouchableOpacity>
             
             <View style={{ height: 60 }} />
 
-            {/* Modals */}
+            {/* Member Modal */}
             <Modal visible={memberModalVisible} transparent animationType="fade">
                 <View style={styles.modalBg}>
                     <View style={styles.modalCard}>
                         <Text style={styles.modalTitle}>Add Team Member</Text>
-                        <TextInput style={styles.input} placeholder="Name *" placeholderTextColor="#666" value={newMemberData.name} onChangeText={t => setNewMemberData({...newMemberData, name: t})} />
-                        <TextInput style={styles.input} placeholder="Role" placeholderTextColor="#666" value={newMemberData.role} onChangeText={t => setNewMemberData({...newMemberData, role: t})} />
-                        <TextInput style={styles.input} placeholder="Contact Info (e.g. email)" placeholderTextColor="#666" value={newMemberData.contact_info} onChangeText={t => setNewMemberData({...newMemberData, contact_info: t})} />
-                        <TextInput style={styles.input} placeholder="Total Shifts target (e.g. 120)" placeholderTextColor="#666" value={newMemberData.total_shifts} onChangeText={t => setNewMemberData({...newMemberData, total_shifts: t})} keyboardType="numeric" />
-                        <TextInput style={styles.input} placeholder="Per Shift Rate ($) (e.g. 200)" placeholderTextColor="#666" value={newMemberData.shift_rate} onChangeText={t => setNewMemberData({...newMemberData, shift_rate: t})} keyboardType="numeric" />
+                        <TextInput style={styles.input} placeholder="Name *" placeholderTextColor={theme.textSecondary} value={newMemberData.name} onChangeText={t => setNewMemberData({...newMemberData, name: t})} />
+                        <TextInput style={styles.input} placeholder="Role" placeholderTextColor={theme.textSecondary} value={newMemberData.role} onChangeText={t => setNewMemberData({...newMemberData, role: t})} />
+                        <TextInput style={styles.input} placeholder="Contact Info (e.g. email)" placeholderTextColor={theme.textSecondary} value={newMemberData.contact_info} onChangeText={t => setNewMemberData({...newMemberData, contact_info: t})} />
+                        <TextInput style={styles.input} placeholder="Total Shifts target (e.g. 120)" placeholderTextColor={theme.textSecondary} value={newMemberData.total_shifts} onChangeText={t => setNewMemberData({...newMemberData, total_shifts: t})} keyboardType="numeric" />
+                        <TextInput style={styles.input} placeholder={`Per Shift Rate (${currency.symbol}) (e.g. 200)`} placeholderTextColor={theme.textSecondary} value={newMemberData.shift_rate} onChangeText={t => setNewMemberData({...newMemberData, shift_rate: t})} keyboardType="numeric" />
                         
                         <View style={styles.modalActions}>
                             <TouchableOpacity onPress={() => setMemberModalVisible(false)}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
@@ -283,20 +494,83 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 </View>
             </Modal>
 
+            {/* Payment Modal */}
+            <Modal visible={paymentModalVisible} transparent animationType="fade">
+                <View style={styles.modalBg}>
+                    <View style={styles.modalCard}>
+                        <Text style={styles.modalTitle}>Add Payment / Expense</Text>
+                        
+                        <Text style={styles.modalLabel}>Category</Text>
+                        <View style={styles.categorySelectRow}>
+                            {['Material', 'Labour', 'Other'].map(cat => {
+                                const isSelected = newPaymentData.category === cat;
+                                return (
+                                    <TouchableOpacity 
+                                        key={cat} 
+                                        style={[styles.categoryPillBtn, isSelected && styles.categoryPillBtnSelected]}
+                                        onPress={() => setNewPaymentData({ ...newPaymentData, category: cat })}
+                                    >
+                                        <Text style={[styles.categoryPillBtnText, isSelected && styles.categoryPillBtnTextSelected]}>{cat}</Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+
+                        <Text style={styles.modalLabel}>Amount ({currency.symbol})</Text>
+                        <TextInput style={styles.input} placeholder="e.g. 1500" placeholderTextColor={theme.textSecondary} value={newPaymentData.amount} onChangeText={t => setNewPaymentData({...newPaymentData, amount: t})} keyboardType="numeric" />
+                        
+                        <Text style={styles.modalLabel}>Date</Text>
+                        <TextInput style={styles.input} placeholder="DD/MM/YYYY" placeholderTextColor={theme.textSecondary} value={newPaymentData.date} onChangeText={t => setNewPaymentData({...newPaymentData, date: t})} />
+                        
+                        <Text style={styles.modalLabel}>Description</Text>
+                        <TextInput style={styles.input} placeholder="e.g. Concrete mix delivery" placeholderTextColor={theme.textSecondary} value={newPaymentData.description} onChangeText={t => setNewPaymentData({...newPaymentData, description: t})} />
+                        
+                        <View style={styles.modalActions}>
+                            <TouchableOpacity onPress={() => setPaymentModalVisible(false)}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
+                            <TouchableOpacity onPress={handleAddPayment}><Text style={styles.saveText}>Save Payment</Text></TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* Export Modal */}
+            <Modal visible={exportModalVisible} transparent animationType="fade">
+                <View style={styles.modalBg}>
+                    <View style={styles.modalCard}>
+                        <Text style={styles.modalTitle}>Export Project Report</Text>
+                        <Text style={{ fontSize: 14, color: theme.textSecondary, marginBottom: 20 }}>Select how you would like to export the PDF report for this project:</Text>
+                        
+                        <TouchableOpacity style={[styles.button, { backgroundColor: '#3182CE', marginBottom: 12 }]} onPress={() => handleExportReport('download')}>
+                            <Text style={styles.buttonText}>Download PDF</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={[styles.button, { backgroundColor: '#38A169', marginBottom: 12 }]} onPress={() => handleExportReport('share')}>
+                            <Text style={styles.buttonText}>Share PDF</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={[styles.button, { backgroundColor: '#805AD5', marginBottom: 24 }]} onPress={() => handleExportReport('email')}>
+                            <Text style={styles.buttonText}>Email PDF</Text>
+                        </TouchableOpacity>
+                        
+                        <TouchableOpacity style={{ alignItems: 'center' }} onPress={() => setExportModalVisible(false)}>
+                            <Text style={{ color: theme.danger, fontWeight: 'bold' }}>Cancel</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+
         </ScrollView>
     );
 }
 
-const styles = StyleSheet.create({
+const getStyles = (theme) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: theme.background,
         padding: 20,
     },
     projectTitle: {
-        fontSize: 28,
+        fontSize: 22,
         fontWeight: 'bold',
-        color: '#1E272E',
+        color: theme.text,
         marginBottom: 16,
     },
     metaGrid: {
@@ -317,30 +591,31 @@ const styles = StyleSheet.create({
         marginTop: 2,
     },
     metaLabel: {
-        fontSize: 11,
-        color: '#7A8B99',
-        fontWeight: 'bold',
+        fontSize: 12,
+        color: theme.textSecondary,
+        fontWeight: 'normal',
         marginBottom: 2,
         textTransform: 'uppercase',
         letterSpacing: 0.5,
     },
     metaValue: {
-        fontSize: 15,
-        color: '#1E272E',
-        fontWeight: '500',
+        fontSize: 14,
+        color: theme.text,
+        fontWeight: 'normal',
     },
     descBlock: {
         marginTop: 16,
-        marginBottom: 32,
+        marginBottom: 24,
     },
     descLabel: {
-        color: '#1E272E',
+        color: theme.text,
         fontSize: 16,
+        fontWeight: '600',
         marginBottom: 4,
     },
     descText: {
-        color: '#7A8B99',
-        fontSize: 15,
+        color: theme.textSecondary,
+        fontSize: 14,
     },
     sectionHeader: {
         flexDirection: 'row',
@@ -349,16 +624,16 @@ const styles = StyleSheet.create({
         marginTop: 20,
     },
     sectionTitle: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: '#1E272E',
+        fontSize: 16,
+        fontWeight: '600',
+        color: theme.text,
         marginRight: 12,
     },
     sectionIcon: {
         marginRight: 8,
     },
     addBtn: {
-        backgroundColor: '#0D325E',
+        backgroundColor: theme.primary,
         paddingHorizontal: 12,
         paddingVertical: 4,
         borderRadius: 12,
@@ -376,9 +651,9 @@ const styles = StyleSheet.create({
         marginBottom: 12,
     },
     linkItem: {
-        color: '#0D325E',
-        fontSize: 15,
-        fontWeight: '500',
+        color: theme.primary,
+        fontSize: 14,
+        fontWeight: 'normal',
         marginBottom: 4,
         textDecorationLine: 'underline',
     },
@@ -389,7 +664,7 @@ const styles = StyleSheet.create({
         gap: 12,
     },
     memberMeta: {
-        color: '#7A8B99',
+        color: theme.textSecondary,
         fontSize: 12,
     },
     memberMetaItem: {
@@ -397,41 +672,48 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     actionLink: {
-        color: '#7A8B99',
-        fontSize: 15,
-        fontWeight: '500',
+        color: theme.textSecondary,
+        fontSize: 14,
+        fontWeight: 'normal',
     },
     emptyText: {
-        color: '#7A8B99',
+        color: theme.textSecondary,
         fontStyle: 'italic',
+        fontSize: 14,
     },
     modalBg: {
         flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.5)',
+        backgroundColor: theme.overlay,
         justifyContent: 'center',
         alignItems: 'center',
         padding: 20,
     },
     modalCard: {
-        backgroundColor: '#F0F4F8',
+        backgroundColor: theme.card,
         width: '100%',
         borderRadius: 24,
         padding: 24,
     },
     modalTitle: {
-        color: '#1E272E',
+        color: theme.text,
         fontSize: 20,
         fontWeight: 'bold',
         marginBottom: 16,
     },
+    modalLabel: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: theme.textSecondary,
+        marginBottom: 6,
+    },
     input: {
-        backgroundColor: '#FFFFFF',
-        color: '#1E272E',
+        backgroundColor: theme.inputBackground,
+        color: theme.text,
         borderRadius: 12,
         padding: 12,
         marginBottom: 16,
         borderWidth: 1,
-        borderColor: '#E0E6ED',
+        borderColor: theme.border,
     },
     modalActions: {
         flexDirection: 'row',
@@ -440,13 +722,198 @@ const styles = StyleSheet.create({
         marginTop: 8,
     },
     cancelText: {
-        color: '#E74C3C',
+        color: theme.danger,
         fontSize: 16,
         marginRight: 24,
     },
     saveText: {
-        color: '#0D325E',
+        color: theme.primary,
         fontSize: 16,
         fontWeight: 'bold',
-    }
+    },
+    button: {
+        backgroundColor: theme.primary,
+        borderRadius: 12,
+        padding: 16,
+        alignItems: 'center',
+    },
+    buttonText: {
+        color: '#FFFFFF',
+        fontSize: 16,
+        fontWeight: 'bold',
+    },
+    profitCard: {
+        backgroundColor: theme.cardSecondary,
+        borderWidth: 1,
+        borderColor: theme.border,
+        borderRadius: 16,
+        padding: 16,
+        marginBottom: 20,
+    },
+    cardHeader: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: theme.text,
+        marginBottom: 12,
+    },
+    mainMetrics: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+    },
+    metricItemBox: {
+        alignItems: 'center',
+        flex: 1,
+    },
+    metricLabelText: {
+        fontSize: 12,
+        color: theme.textSecondary,
+        fontWeight: 'normal',
+        textTransform: 'uppercase',
+    },
+    metricValText: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        marginTop: 4,
+    },
+    divider: {
+        height: 1,
+        backgroundColor: theme.border,
+        marginVertical: 12,
+    },
+    breakdownTitle: {
+        fontSize: 13,
+        fontWeight: 'bold',
+        color: theme.text,
+        marginBottom: 8,
+    },
+    breakdownGrid: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+    },
+    breakdownItem: {
+        flex: 1,
+    },
+    breakdownLabel: {
+        fontSize: 12,
+        color: theme.textSecondary,
+    },
+    breakdownVal: {
+        fontSize: 14,
+        fontWeight: 'normal',
+        color: theme.text,
+        marginTop: 2,
+    },
+    paymentCard: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        backgroundColor: theme.cardSecondary,
+        borderWidth: 1,
+        borderColor: theme.border,
+        borderRadius: 12,
+        padding: 12,
+        marginBottom: 8,
+    },
+    paymentInfo: {
+        flex: 1,
+    },
+    paymentDesc: {
+        fontSize: 14,
+        fontWeight: 'normal',
+        color: theme.text,
+    },
+    paymentMeta: {
+        fontSize: 12,
+        color: theme.textSecondary,
+        marginTop: 4,
+    },
+    categoryPill: {
+        fontWeight: 'bold',
+        color: theme.textSecondary,
+        textTransform: 'uppercase',
+    },
+    paymentRight: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    paymentAmount: {
+        fontSize: 14,
+        fontWeight: 'normal',
+        color: theme.text,
+        marginRight: 12,
+    },
+    deleteBtn: {
+        padding: 4,
+    },
+    photoGallery: {
+        flexDirection: 'row',
+        marginTop: 8,
+        marginBottom: 8,
+    },
+    photoContainer: {
+        marginRight: 12,
+        position: 'relative',
+        width: 100,
+    },
+    photoImage: {
+        width: 100,
+        height: 100,
+        borderRadius: 8,
+        backgroundColor: theme.border,
+    },
+    photoDesc: {
+        fontSize: 12,
+        color: theme.textSecondary,
+        marginTop: 4,
+        textAlign: 'center',
+    },
+    deletePhotoIcon: {
+        position: 'absolute',
+        top: -6,
+        right: -6,
+        backgroundColor: theme.background,
+        borderRadius: 10,
+    },
+    exportReportBtn: {
+        backgroundColor: theme.primary, // #2B6CB0
+        borderRadius: 12,
+        padding: 16,
+        flexDirection: 'row',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginTop: 24,
+        marginBottom: 40,
+    },
+    exportReportBtnText: {
+        color: '#FFFFFF',
+        fontSize: 16,
+        fontWeight: 'bold',
+    },
+    categorySelectRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        marginBottom: 16,
+    },
+    categoryPillBtn: {
+        flex: 1,
+        borderWidth: 1,
+        borderColor: theme.border,
+        borderRadius: 8,
+        paddingVertical: 10,
+        alignItems: 'center',
+        marginHorizontal: 4,
+        backgroundColor: theme.inputBackground,
+    },
+    categoryPillBtnSelected: {
+        borderColor: theme.primary,
+        backgroundColor: theme.primary,
+    },
+    categoryPillBtnText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: theme.textSecondary,
+    },
+    categoryPillBtnTextSelected: {
+        color: '#FFFFFF',
+    },
 });

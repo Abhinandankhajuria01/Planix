@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ScrollView } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
 import { Ionicons } from '@expo/vector-icons';
 import { addProject, updateProject } from './api';
+import { useCurrency } from './CurrencyContext';
+import { useThemeContext } from './ThemeContext';
 
 export default function ProjectFormScreen({ route, navigation }) {
     const existingProject = route.params?.project;
+    const { currency } = useCurrency();
+    const { theme } = useThemeContext();
+    const styles = getStyles(theme);
     
     const [formData, setFormData] = useState({
         title: existingProject?.title || '',
@@ -87,17 +91,17 @@ export default function ProjectFormScreen({ route, navigation }) {
             
             <ScrollView style={styles.card} showsVerticalScrollIndicator={false}>
                 <Text style={styles.label}>Project Title</Text>
-                <TextInput style={styles.input} value={formData.title} onChangeText={t => updateField('title', t)} placeholder="e.g. Website Redesign" placeholderTextColor="#666" />
+                <TextInput style={styles.input} value={formData.title} onChangeText={t => updateField('title', t)} placeholder="e.g. Website Redesign" placeholderTextColor={theme.textSecondary} />
                 
                 <Text style={styles.label}>Status</Text>
                 <View style={styles.statusRow}>
                     {['Active', 'Planned', 'Completed', 'Terminated'].map(status => {
                         const isActive = formData.status === status;
-                        let activeColor = '#0D325E';
-                        if (status === 'Active') activeColor = '#2ECC71';
-                        if (status === 'Planned') activeColor = '#F1C40F';
-                        if (status === 'Completed') activeColor = '#1E272E';
-                        if (status === 'Terminated') activeColor = '#E74C3C';
+                        let activeColor = theme.primary;
+                        if (status === 'Active') activeColor = theme.success;
+                        if (status === 'Planned') activeColor = theme.warning;
+                        if (status === 'Completed') activeColor = theme.text;
+                        if (status === 'Terminated') activeColor = theme.danger;
 
                         return (
                             <TouchableOpacity 
@@ -105,45 +109,45 @@ export default function ProjectFormScreen({ route, navigation }) {
                                 style={[styles.statusPill, isActive && { backgroundColor: activeColor, borderColor: activeColor }]} 
                                 onPress={() => updateField('status', status)}
                             >
-                                <Text style={[styles.statusPillText, isActive && { color: '#FFF' }]}>{status}</Text>
+                                <Text style={[styles.statusPillText, isActive && { color: theme.isDark ? '#000' : '#FFF' }]}>{status}</Text>
                             </TouchableOpacity>
                         );
                     })}
                 </View>
                 
                 <Text style={styles.label}>Site Location</Text>
-                <TextInput style={styles.input} value={formData.location} onChangeText={t => updateField('location', t)} placeholder="e.g. New York, NY or Remote" placeholderTextColor="#666" />
+                <TextInput style={styles.input} value={formData.location} onChangeText={t => updateField('location', t)} placeholder="e.g. New York, NY or Remote" placeholderTextColor={theme.textSecondary} />
                 
                 <View style={styles.row}>
                     <View style={styles.halfCol}>
                         <Text style={styles.label}>Start Date</Text>
-                        <TextInput style={styles.input} value={formData.start_date} onChangeText={t => updateField('start_date', t)} placeholder="DD/MM/YYYY" placeholderTextColor="#666" />
+                        <TextInput style={styles.input} value={formData.start_date} onChangeText={t => updateField('start_date', t)} placeholder="DD/MM/YYYY" placeholderTextColor={theme.textSecondary} />
                     </View>
                     <View style={styles.halfCol}>
                         <Text style={styles.label}>Deadline</Text>
-                        <TextInput style={styles.input} value={formData.deadline} onChangeText={t => updateField('deadline', t)} placeholder="DD/MM/YYYY" placeholderTextColor="#666" />
+                        <TextInput style={styles.input} value={formData.deadline} onChangeText={t => updateField('deadline', t)} placeholder="DD/MM/YYYY" placeholderTextColor={theme.textSecondary} />
                     </View>
                 </View>
 
                 <View style={styles.row}>
                     <View style={styles.halfCol}>
                         <Text style={styles.label}>Client Name</Text>
-                        <TextInput style={styles.input} value={formData.client_name} onChangeText={t => updateField('client_name', t)} placeholder="e.g. Acme Corp" placeholderTextColor="#666" />
+                        <TextInput style={styles.input} value={formData.client_name} onChangeText={t => updateField('client_name', t)} placeholder="e.g. Acme Corp" placeholderTextColor={theme.textSecondary} />
                     </View>
                     <View style={styles.halfCol}>
                         <Text style={styles.label}>Client Contact</Text>
-                        <TextInput style={styles.input} value={formData.client_contact} onChangeText={t => updateField('client_contact', t)} placeholder="Email or Phone" placeholderTextColor="#666" />
+                        <TextInput style={styles.input} value={formData.client_contact} onChangeText={t => updateField('client_contact', t)} placeholder="Email or Phone" placeholderTextColor={theme.textSecondary} />
                     </View>
                 </View>
 
                 <View style={styles.row}>
                     <View style={styles.halfCol}>
-                        <Text style={styles.label}>Budget ($)</Text>
-                        <TextInput style={styles.input} value={formData.budget} onChangeText={t => updateField('budget', t)} placeholder="e.g. 50000" keyboardType="numeric" placeholderTextColor="#666" />
+                        <Text style={styles.label}>Budget ({currency.symbol})</Text>
+                        <TextInput style={styles.input} value={formData.budget} onChangeText={t => updateField('budget', t)} placeholder="e.g. 50000" keyboardType="numeric" placeholderTextColor={theme.textSecondary} />
                     </View>
                     <View style={styles.halfCol}>
-                        <Text style={styles.label}>Amount Spent ($)</Text>
-                        <TextInput style={styles.input} value={formData.amount_spent} onChangeText={t => updateField('amount_spent', t)} placeholder="e.g. 25000" keyboardType="numeric" placeholderTextColor="#666" />
+                        <Text style={styles.label}>Amount Spent ({currency.symbol})</Text>
+                        <TextInput style={[styles.input, { backgroundColor: theme.cardSecondary, color: theme.textSecondary }]} value={formData.amount_spent} editable={false} placeholder="Auto-calculated" placeholderTextColor={theme.textSecondary} />
                     </View>
                 </View>
 
@@ -157,7 +161,7 @@ export default function ProjectFormScreen({ route, navigation }) {
                     </Text>
                     {!!formData.invoice_uri && (
                         <TouchableOpacity onPress={() => removeDocument('invoice_uri')} style={styles.removeDocBtn}>
-                            <Ionicons name="close-circle" size={24} color="#E74C3C" />
+                            <Ionicons name="close-circle" size={24} color={theme.danger} />
                         </TouchableOpacity>
                     )}
                 </View>
@@ -170,7 +174,7 @@ export default function ProjectFormScreen({ route, navigation }) {
                     </Text>
                     {!!formData.plan_uri && (
                         <TouchableOpacity onPress={() => removeDocument('plan_uri')} style={styles.removeDocBtn}>
-                            <Ionicons name="close-circle" size={24} color="#E74C3C" />
+                            <Ionicons name="close-circle" size={24} color={theme.danger} />
                         </TouchableOpacity>
                     )}
                 </View>
@@ -181,7 +185,7 @@ export default function ProjectFormScreen({ route, navigation }) {
                     value={formData.description} 
                     onChangeText={t => updateField('description', t)} 
                     placeholder="Briefly describe the project goals..." 
-                    placeholderTextColor="#666"
+                    placeholderTextColor={theme.textSecondary}
                     multiline
                     numberOfLines={4}
                 />
@@ -195,10 +199,10 @@ export default function ProjectFormScreen({ route, navigation }) {
     );
 }
 
-const styles = StyleSheet.create({
+const getStyles = (theme) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: theme.background,
         padding: 20,
         paddingTop: 50,
     },
@@ -211,15 +215,15 @@ const styles = StyleSheet.create({
     title: {
         fontSize: 28,
         fontWeight: 'bold',
-        color: '#1E272E',
+        color: theme.text,
     },
     cancelBtn: {
-        color: '#E74C3C',
+        color: theme.danger,
         fontSize: 16,
         fontWeight: '600',
     },
     card: {
-        backgroundColor: '#F0F4F8',
+        backgroundColor: theme.card,
         borderRadius: 24,
         padding: 20,
         shadowColor: '#000',
@@ -241,14 +245,14 @@ const styles = StyleSheet.create({
     },
     statusPill: {
         borderWidth: 1,
-        borderColor: '#E0E6ED',
+        borderColor: theme.border,
         borderRadius: 12,
         paddingVertical: 8,
         paddingHorizontal: 12,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: theme.inputBackground,
     },
     statusPillText: {
-        color: '#7A8B99',
+        color: theme.textSecondary,
         fontSize: 13,
         fontWeight: 'bold',
     },
@@ -256,20 +260,20 @@ const styles = StyleSheet.create({
         width: '48%',
     },
     label: {
-        color: '#7A8B99',
+        color: theme.textSecondary,
         fontSize: 13,
         marginBottom: 6,
         fontWeight: '600',
     },
     input: {
-        backgroundColor: '#FFFFFF',
-        color: '#1E272E',
+        backgroundColor: theme.inputBackground,
+        color: theme.text,
         borderRadius: 12,
         padding: 12,
         fontSize: 15,
         marginBottom: 16,
         borderWidth: 1,
-        borderColor: '#E0E6ED',
+        borderColor: theme.border,
     },
     textArea: {
         height: 100,
@@ -281,7 +285,7 @@ const styles = StyleSheet.create({
         marginBottom: 12,
     },
     docBtn: {
-        backgroundColor: '#0D325E',
+        backgroundColor: theme.primary,
         paddingVertical: 8,
         paddingHorizontal: 16,
         borderRadius: 12,
@@ -293,7 +297,7 @@ const styles = StyleSheet.create({
         fontSize: 13,
     },
     docStatusText: {
-        color: '#7A8B99',
+        color: theme.textSecondary,
         fontSize: 13,
         flex: 1,
     },
@@ -301,7 +305,7 @@ const styles = StyleSheet.create({
         marginLeft: 8,
     },
     button: {
-        backgroundColor: '#0D325E',
+        backgroundColor: theme.primary,
         borderRadius: 12,
         padding: 16,
         alignItems: 'center',

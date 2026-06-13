@@ -1,76 +1,147 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView } from 'react-native';
-import { updateMemberStats, deleteProjectMember } from './api';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, Modal, TextInput } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useIsFocused } from '@react-navigation/native';
+import { 
+    getMemberLogs, 
+    addMemberLog, 
+    deleteMemberLog, 
+    deleteProjectMember,
+    getProjectMembers
+} from './api';
+import { generateWorkerReportHtml } from './reportGenerator';
+import { exportPdf } from './pdfExporter';
+import { useCurrency } from './CurrencyContext';
+import { useThemeContext } from './ThemeContext';
 
 export default function MemberProfileScreen({ route, navigation }) {
     const { member } = route.params;
 
-    // Use local state for immediate UI feedback
-    const [shiftsDone, setShiftsDone] = useState(member.shifts_done || 0);
-    const [holidays, setHolidays] = useState(member.holidays || 0);
-    const [moneyPaid, setMoneyPaid] = useState(member.money_paid || 0);
+    const [logs, setLogs] = useState([]);
+    const [currentMember, setCurrentMember] = useState(member);
+    const [paymentModalVisible, setPaymentModalVisible] = useState(false);
+    const [newPaymentData, setNewPaymentData] = useState({
+        amount: '', date: new Date().toLocaleDateString('en-GB'), description: ''
+    });
+    const [exportModalVisible, setExportModalVisible] = useState(false);
+    const isFocused = useIsFocused();
+    const { currency } = useCurrency();
+    const { theme } = useThemeContext();
+    const styles = getStyles(theme);
 
-    // Derived stats
-    const totalShiftsTarget = parseInt(member.total_shifts) || 0;
+    // Stats calculated dynamically from backend
+    const shiftsDone = currentMember.shifts_done || 0;
+    const holidays = currentMember.holidays || 0;
+    const moneyPaid = currentMember.money_paid || 0;
+
+    const totalShiftsTarget = parseInt(currentMember.total_shifts) || 0;
     const pendingShifts = Math.max(0, totalShiftsTarget - shiftsDone);
-    const shiftRate = parseFloat(member.shift_rate) || 0;
+    const shiftRate = parseFloat(currentMember.shift_rate) || 0;
     const totalMoneyOwed = shiftsDone * shiftRate;
-    const moneyPending = Math.max(0, totalMoneyOwed - moneyPaid);
+    const moneyPending = totalMoneyOwed - moneyPaid;
 
     React.useLayoutEffect(() => {
         navigation.setOptions({
-            headerTitle: 'Workspace',
+            headerTitle: 'Worker Profile',
             headerBackTitle: 'Back',
-            headerTintColor: '#0D325E',
-            headerStyle: { backgroundColor: '#FFFFFF' },
+            headerTintColor: theme.primary,
+            headerStyle: { backgroundColor: theme.card },
             headerRight: () => (
-                <TouchableOpacity style={styles.deleteBtn} onPress={handleDelete}>
-                    <Text style={styles.deleteText}>Delete Member</Text>
+                <TouchableOpacity style={styles.deleteHeaderBtn} onPress={handleDeleteMember}>
+                    <Ionicons name="trash-outline" size={20} color={theme.danger} />
                 </TouchableOpacity>
             ),
         });
-    }, [navigation]);
+    }, [navigation, theme]);
 
-    const saveStats = async (newShifts, newHolidays, newPaid) => {
-        await updateMemberStats(member.id, newShifts, newHolidays, newPaid);
-    };
+    useEffect(() => {
+        if (isFocused) {
+            loadData();
+        }
+    }, [isFocused]);
 
-    const handleAddShift = () => {
-        const next = shiftsDone + 1;
-        setShiftsDone(next);
-        saveStats(next, holidays, moneyPaid);
-    };
-
-    const handleAddHoliday = () => {
-        const next = holidays + 1;
-        setHolidays(next);
-        saveStats(shiftsDone, next, moneyPaid);
-    };
-
-    const handlePayShift = () => {
-        const next = moneyPaid + shiftRate;
-        setMoneyPaid(next);
-        saveStats(shiftsDone, holidays, next);
-    };
-
-    const handleReset = () => {
-        Alert.alert('Reset Stats', 'Are you sure you want to reset shifts and payments to 0?', [
-            { text: 'Cancel', style: 'cancel' },
-            { 
-                text: 'Reset', 
-                style: 'destructive',
-                onPress: () => {
-                    setShiftsDone(0);
-                    setHolidays(0);
-                    setMoneyPaid(0);
-                    saveStats(0, 0, 0);
-                } 
+    const loadData = async () => {
+        try {
+            const memberLogs = await getMemberLogs(member.id);
+            setLogs(memberLogs);
+            
+            // Refresh member stats dynamically from the project members list
+            const allMembers = await getProjectMembers(member.project_id);
+            const updatedMember = allMembers.find(m => m.id === member.id);
+            if (updatedMember) {
+                setCurrentMember(updatedMember);
             }
-        ]);
+        } catch (err) {
+            console.error("Error loading member logs:", err);
+        }
     };
 
-    const handleDelete = () => {
-        Alert.alert('Delete Member', 'Are you sure?', [
+    const handleAddShift = async () => {
+        const today = new Date().toLocaleDateString('en-GB');
+        try {
+            await addMemberLog(member.id, {
+                type: 'shift',
+                amount: '0',
+                date: today,
+                description: 'Completed shift'
+            });
+            loadData();
+        } catch (err) {
+            Alert.alert("Error", err.message);
+        }
+    };
+
+    const handleAddHoliday = async () => {
+        const today = new Date().toLocaleDateString('en-GB');
+        try {
+            await addMemberLog(member.id, {
+                type: 'holiday',
+                amount: '0',
+                date: today,
+                description: 'Took holiday'
+            });
+            loadData();
+        } catch (err) {
+            Alert.alert("Error", err.message);
+        }
+    };
+
+    const handleAddPaymentLog = async () => {
+        if (!newPaymentData.amount.trim() || isNaN(parseFloat(newPaymentData.amount))) {
+            Alert.alert("Error", "Please enter a valid amount.");
+            return;
+        }
+        try {
+            await addMemberLog(member.id, {
+                type: 'payment',
+                amount: newPaymentData.amount,
+                date: newPaymentData.date,
+                description: newPaymentData.description || 'Logged payment'
+            });
+            setPaymentModalVisible(false);
+            setNewPaymentData({ amount: '', date: new Date().toLocaleDateString('en-GB'), description: '' });
+            loadData();
+        } catch (err) {
+            Alert.alert("Error", err.message);
+        }
+    };
+
+    const handleDeleteLog = async (logId) => {
+        Alert.alert(
+            "Delete Log Entry",
+            "Are you sure you want to delete this activity log?",
+            [
+                { text: "Cancel", style: "cancel" },
+                { text: "Delete", style: "destructive", onPress: async () => {
+                    await deleteMemberLog(logId);
+                    loadData();
+                }}
+            ]
+        );
+    };
+
+    const handleDeleteMember = () => {
+        Alert.alert('Delete Team Member', 'Are you sure you want to remove this member from the project?', [
             { text: 'Cancel', style: 'cancel' },
             { 
                 text: 'Delete', 
@@ -83,6 +154,12 @@ export default function MemberProfileScreen({ route, navigation }) {
         ]);
     };
 
+    const handleExportReport = async (option) => {
+        setExportModalVisible(false);
+        const html = generateWorkerReportHtml(currentMember, logs, currency.symbol);
+        await exportPdf(html, `${currentMember.name}_Worker_Report`, option);
+    };
+
     return (
         <ScrollView style={styles.container} contentContainerStyle={{ alignItems: 'center', paddingTop: 20 }}>
             {/* Header Card */}
@@ -90,15 +167,15 @@ export default function MemberProfileScreen({ route, navigation }) {
                 <View style={styles.avatarPlaceholder}>
                     <Text style={styles.avatarIcon}>👤</Text>
                 </View>
-                <Text style={styles.name}>{member.name}</Text>
-                <Text style={styles.role}>{member.role || 'Member'}</Text>
-                <Text style={styles.contact}>Contact: {member.contact_info || 'N/A'}</Text>
+                <Text style={styles.name}>{currentMember.name}</Text>
+                <Text style={styles.role}>{currentMember.role || 'Member'}</Text>
+                <Text style={styles.contact}>Contact: {currentMember.contact_info || 'N/A'}</Text>
             </View>
 
             {/* Stats Grid */}
             <View style={styles.grid}>
                 <View style={styles.statBox}>
-                    <Text style={styles.statLabel}>Total Shifts</Text>
+                    <Text style={styles.statLabel}>Target Shifts</Text>
                     <Text style={styles.statValue}>{totalShiftsTarget}</Text>
                 </View>
                 <View style={styles.statBox}>
@@ -115,16 +192,16 @@ export default function MemberProfileScreen({ route, navigation }) {
                 </View>
 
                 <View style={styles.statBox}>
-                    <Text style={styles.statLabel}>Per Shift Rate</Text>
-                    <Text style={styles.statValue}>${shiftRate}</Text>
+                    <Text style={styles.statLabel}>Rate/Shift</Text>
+                    <Text style={styles.statValue}>{currency.symbol}{shiftRate}</Text>
                 </View>
                 <View style={[styles.statBox, { flex: 2 }]}>
-                    <Text style={styles.statLabel}>Money Paid</Text>
-                    <Text style={styles.statValue}>${moneyPaid}</Text>
+                    <Text style={styles.statLabel}>Total Paid</Text>
+                    <Text style={styles.statValue}>{currency.symbol}{moneyPaid}</Text>
                 </View>
                 <View style={[styles.statBox, { flex: 2 }]}>
-                    <Text style={styles.statLabel}>Money Pending</Text>
-                    <Text style={styles.statValue}>${moneyPending}</Text>
+                    <Text style={styles.statLabel}>Pending Amount</Text>
+                    <Text style={[styles.statValue, { color: moneyPending >= 0 ? theme.warning : theme.danger }]}>{currency.symbol}{moneyPending}</Text>
                 </View>
             </View>
 
@@ -136,72 +213,152 @@ export default function MemberProfileScreen({ route, navigation }) {
                 <TouchableOpacity style={[styles.actionBtn, styles.holidayBtn]} onPress={handleAddHoliday}>
                     <Text style={styles.holidayBtnText}>+1 Holiday</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={[styles.actionBtn, styles.payBtn]} onPress={handlePayShift}>
-                    <Text style={styles.payBtnText}>Pay 1 Shift</Text>
-                </TouchableOpacity>
-                <View style={{ flex: 1 }} />
-                <TouchableOpacity style={[styles.actionBtn, styles.resetBtn]} onPress={handleReset}>
-                    <Text style={styles.resetBtnText}>Reset</Text>
+                <TouchableOpacity style={[styles.actionBtn, styles.payBtn]} onPress={() => setPaymentModalVisible(true)}>
+                    <Text style={styles.payBtnText}>Pay Worker</Text>
                 </TouchableOpacity>
             </View>
-            
+
+            {/* Logs History Section */}
+            <View style={styles.logsSection}>
+                <Text style={styles.logsSectionTitle}>Activity Logs</Text>
+                {logs.length === 0 ? (
+                    <Text style={styles.emptyText}>No shift logs or payments recorded.</Text>
+                ) : (
+                    logs.map(log => {
+                        let icon = "calendar-outline";
+                        let iconColor = theme.primary;
+                        if (log.type === "holiday") {
+                            icon = "airplane-outline";
+                            iconColor = "#805AD5"; // Purple for holiday
+                        } else if (log.type === "payment") {
+                            icon = "cash-outline";
+                            iconColor = theme.success;
+                        }
+                        return (
+                            <View key={log.id} style={styles.logCard}>
+                                <Ionicons name={icon} size={20} color={iconColor} style={{ marginRight: 12 }} />
+                                <View style={{ flex: 1 }}>
+                                    <Text style={styles.logDesc}>{log.description || `${log.type.toUpperCase()}`}</Text>
+                                    <Text style={styles.logMeta}>{log.date}</Text>
+                                </View>
+                                <View style={styles.logRight}>
+                                    {log.type === 'payment' && (
+                                        <Text style={styles.logAmount}>{currency.symbol}{parseFloat(log.amount).toLocaleString()}</Text>
+                                    )}
+                                    <TouchableOpacity onPress={() => handleDeleteLog(log.id)} style={{ padding: 4 }}>
+                                        <Ionicons name="trash-outline" size={16} color={theme.danger} />
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        );
+                    })
+                )}
+            </View>
+
+            {/* Export PDF Report Button */}
+            <TouchableOpacity style={styles.exportReportBtn} onPress={() => setExportModalVisible(true)}>
+                <Ionicons name="document-attach-outline" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
+                <Text style={styles.exportReportBtnText}>Generate Worker Report</Text>
+            </TouchableOpacity>
+
+            <View style={{ height: 60 }} />
+
+            {/* Custom Payment Modal */}
+            <Modal visible={paymentModalVisible} transparent animationType="fade">
+                <View style={styles.modalBg}>
+                    <View style={styles.modalCard}>
+                        <Text style={styles.modalTitle}>Record Worker Payment</Text>
+                        
+                        <Text style={styles.modalLabel}>Amount Paid ({currency.symbol})</Text>
+                        <TextInput style={styles.input} placeholder="e.g. 500" placeholderTextColor={theme.textSecondary} value={newPaymentData.amount} onChangeText={t => setNewPaymentData({...newPaymentData, amount: t})} keyboardType="numeric" />
+                        
+                        <Text style={styles.modalLabel}>Date</Text>
+                        <TextInput style={styles.input} placeholder="DD/MM/YYYY" placeholderTextColor={theme.textSecondary} value={newPaymentData.date} onChangeText={t => setNewPaymentData({...newPaymentData, date: t})} />
+                        
+                        <Text style={styles.modalLabel}>Description</Text>
+                        <TextInput style={styles.input} placeholder="e.g. Weekly wages" placeholderTextColor={theme.textSecondary} value={newPaymentData.description} onChangeText={t => setNewPaymentData({...newPaymentData, description: t})} />
+                        
+                        <View style={styles.modalActions}>
+                            <TouchableOpacity onPress={() => setPaymentModalVisible(false)}><Text style={styles.cancelText}>Cancel</Text></TouchableOpacity>
+                            <TouchableOpacity onPress={handleAddPaymentLog}><Text style={styles.saveText}>Save Payment</Text></TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* Export Modal */}
+            <Modal visible={exportModalVisible} transparent animationType="fade">
+                <View style={styles.modalBg}>
+                    <View style={styles.modalCard}>
+                        <Text style={styles.modalTitle}>Export Worker Report</Text>
+                        <Text style={{ fontSize: 14, color: theme.textSecondary, marginBottom: 20 }}>Select how you would like to export the PDF report for this worker:</Text>
+                        
+                        <TouchableOpacity style={[styles.button, { backgroundColor: '#3182CE', marginBottom: 12 }]} onPress={() => handleExportReport('download')}>
+                            <Text style={styles.buttonText}>Download PDF</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={[styles.button, { backgroundColor: '#38A169', marginBottom: 12 }]} onPress={() => handleExportReport('share')}>
+                            <Text style={styles.buttonText}>Share PDF</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={[styles.button, { backgroundColor: '#805AD5', marginBottom: 24 }]} onPress={() => handleExportReport('email')}>
+                            <Text style={styles.buttonText}>Email PDF</Text>
+                        </TouchableOpacity>
+                        
+                        <TouchableOpacity style={{ alignItems: 'center' }} onPress={() => setExportModalVisible(false)}>
+                            <Text style={{ color: theme.danger, fontWeight: 'bold' }}>Cancel</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+
         </ScrollView>
     );
 }
 
-const styles = StyleSheet.create({
+const getStyles = (theme) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: theme.background,
     },
     headerCard: {
-        backgroundColor: '#0D325E',
+        backgroundColor: theme.primary,
         width: '90%',
         borderRadius: 24,
         alignItems: 'center',
-        paddingVertical: 32,
-        marginBottom: 24,
+        paddingVertical: 24,
+        marginBottom: 20,
     },
-    deleteBtn: {
-        borderColor: '#E74C3C',
-        borderWidth: 1,
+    deleteHeaderBtn: {
         paddingHorizontal: 12,
         paddingVertical: 6,
-        borderRadius: 8,
         marginRight: 10,
     },
-    deleteText: {
-        color: '#E74C3C',
-        fontSize: 12,
-        fontWeight: 'bold',
-    },
     avatarPlaceholder: {
-        marginBottom: 16,
-        backgroundColor: '#FFFFFF',
-        width: 80,
-        height: 80,
-        borderRadius: 40,
+        marginBottom: 12,
+        backgroundColor: theme.background,
+        width: 60,
+        height: 60,
+        borderRadius: 30,
         justifyContent: 'center',
         alignItems: 'center',
     },
     avatarIcon: {
-        fontSize: 40,
+        fontSize: 30,
     },
     name: {
-        fontSize: 24,
+        fontSize: 22,
         fontWeight: 'bold',
         color: '#FFFFFF',
         marginBottom: 4,
     },
     role: {
         fontSize: 14,
-        fontWeight: '600',
-        color: '#E0E6ED',
+        fontWeight: 'normal',
+        color: 'rgba(255,255,255,0.8)',
         marginBottom: 8,
     },
     contact: {
         fontSize: 12,
-        color: '#E0E6ED',
+        color: 'rgba(255,255,255,0.8)',
     },
     grid: {
         flexDirection: 'row',
@@ -209,10 +366,10 @@ const styles = StyleSheet.create({
         width: '90%',
         justifyContent: 'center',
         gap: 8,
-        marginBottom: 24,
+        marginBottom: 20,
     },
     statBox: {
-        backgroundColor: '#F0F4F8',
+        backgroundColor: theme.card,
         borderRadius: 16,
         paddingVertical: 12,
         paddingHorizontal: 8,
@@ -221,40 +378,162 @@ const styles = StyleSheet.create({
         flexGrow: 1,
     },
     statLabel: {
-        color: '#7A8B99',
-        fontSize: 11,
-        fontWeight: 'bold',
+        color: theme.textSecondary,
+        fontSize: 12,
+        fontWeight: 'normal',
         marginBottom: 8,
         textAlign: 'center',
     },
     statValue: {
-        color: '#1E272E',
-        fontSize: 20,
+        color: theme.text,
+        fontSize: 16,
         fontWeight: 'bold',
     },
     actionsRow: {
         flexDirection: 'row',
         width: '90%',
-        flexWrap: 'wrap',
         alignItems: 'center',
-        gap: 10,
+        justifyContent: 'space-between',
+        marginBottom: 24,
     },
     actionBtn: {
+        flex: 1,
         borderWidth: 1,
         borderRadius: 12,
-        paddingVertical: 8,
-        paddingHorizontal: 12,
+        paddingVertical: 12,
+        alignItems: 'center',
+        marginHorizontal: 4,
+    },
+    shiftBtn: { borderColor: theme.primary, backgroundColor: theme.isDark ? 'rgba(74, 144, 226, 0.1)' : 'rgba(13, 50, 94, 0.05)' },
+    shiftBtnText: { color: theme.primary, fontWeight: 'bold', fontSize: 13 },
+    
+    holidayBtn: { borderColor: '#805AD5', backgroundColor: theme.isDark ? 'rgba(128, 90, 213, 0.1)' : 'rgba(128, 90, 213, 0.05)' },
+    holidayBtnText: { color: '#805AD5', fontWeight: 'bold', fontSize: 13 },
+    
+    payBtn: { borderColor: theme.success, backgroundColor: theme.isDark ? 'rgba(105, 240, 174, 0.1)' : 'rgba(56, 161, 105, 0.05)' },
+    payBtnText: { color: theme.success, fontWeight: 'bold', fontSize: 13 },
+    
+    logsSection: {
+        width: '90%',
+        marginBottom: 20,
+    },
+    logsSectionTitle: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: theme.text,
+        marginBottom: 12,
+    },
+    logCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: theme.cardSecondary,
+        borderWidth: 1,
+        borderColor: theme.border,
+        borderRadius: 12,
+        padding: 12,
+        marginBottom: 8,
+    },
+    logDesc: {
+        fontSize: 14,
+        fontWeight: 'normal',
+        color: theme.text,
+    },
+    logMeta: {
+        fontSize: 12,
+        color: theme.textSecondary,
+        marginTop: 2,
+    },
+    logRight: {
+        flexDirection: 'row',
         alignItems: 'center',
     },
-    shiftBtn: { borderColor: '#0D325E', backgroundColor: 'rgba(13, 50, 94, 0.1)' },
-    shiftBtnText: { color: '#0D325E', fontWeight: 'bold' },
-    
-    holidayBtn: { borderColor: '#4A90E2', backgroundColor: 'rgba(74, 144, 226, 0.1)' },
-    holidayBtnText: { color: '#4A90E2', fontWeight: 'bold' },
-    
-    payBtn: { borderColor: '#1E272E', backgroundColor: 'rgba(30, 39, 46, 0.05)' },
-    payBtnText: { color: '#1E272E', fontWeight: 'bold' },
-    
-    resetBtn: { borderColor: '#E74C3C', backgroundColor: 'transparent' },
-    resetBtnText: { color: '#E74C3C', fontWeight: 'bold', fontSize: 12 },
+    logAmount: {
+        fontSize: 14,
+        fontWeight: 'normal',
+        color: theme.text,
+        marginRight: 12,
+    },
+    emptyText: {
+        color: theme.textSecondary,
+        fontStyle: 'italic',
+        textAlign: 'center',
+        marginVertical: 12,
+        fontSize: 14,
+    },
+    modalBg: {
+        flex: 1,
+        backgroundColor: theme.overlay,
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 20,
+    },
+    modalCard: {
+        backgroundColor: theme.card,
+        width: '100%',
+        borderRadius: 24,
+        padding: 24,
+    },
+    modalTitle: {
+        color: theme.text,
+        fontSize: 20,
+        fontWeight: 'bold',
+        marginBottom: 16,
+    },
+    modalLabel: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: theme.textSecondary,
+        marginBottom: 6,
+    },
+    input: {
+        backgroundColor: theme.inputBackground,
+        color: theme.text,
+        borderRadius: 12,
+        padding: 12,
+        marginBottom: 16,
+        borderWidth: 1,
+        borderColor: theme.border,
+    },
+    modalActions: {
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+        marginTop: 8,
+    },
+    cancelText: {
+        color: theme.danger,
+        fontSize: 16,
+        marginRight: 24,
+    },
+    saveText: {
+        color: theme.primary,
+        fontSize: 16,
+        fontWeight: 'bold',
+    },
+    exportReportBtn: {
+        backgroundColor: '#2B6CB0', // keep button color consistent for export
+        borderRadius: 12,
+        padding: 16,
+        flexDirection: 'row',
+        justifyContent: 'center',
+        alignItems: 'center',
+        width: '90%',
+        marginBottom: 40,
+    },
+    exportReportBtnText: {
+        color: '#FFFFFF',
+        fontSize: 16,
+        fontWeight: 'bold',
+    },
+    button: {
+        backgroundColor: theme.primary,
+        borderRadius: 12,
+        padding: 16,
+        alignItems: 'center',
+    },
+    buttonText: {
+        color: '#FFFFFF',
+        fontSize: 16,
+        fontWeight: 'bold',
+    },
 });
