@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, Modal, TextInput } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import { 
@@ -13,8 +13,13 @@ import { generateWorkerReportHtml } from './reportGenerator';
 import { exportPdf } from './pdfExporter';
 import { useCurrency } from './CurrencyContext';
 import { useThemeContext } from './ThemeContext';
+import { error } from './logger';
 
 export default function MemberProfileScreen({ route, navigation }) {
+    if (!route.params || !route.params.member || !route.params.member.id) {
+        setTimeout(() => navigation.goBack(), 0);
+        return null;
+    }
     const { member } = route.params;
 
     const [logs, setLogs] = useState([]);
@@ -72,7 +77,7 @@ export default function MemberProfileScreen({ route, navigation }) {
                 setCurrentMember(updatedMember);
             }
         } catch (err) {
-            console.error("Error loading member logs:", err);
+            error("Error loading member logs:", err);
         }
     };
 
@@ -265,7 +270,7 @@ export default function MemberProfileScreen({ route, navigation }) {
 
             {/* Custom Payment Modal */}
             <Modal visible={paymentModalVisible} transparent animationType="fade">
-                <View style={styles.modalBg}>
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalBg}>
                     <View style={styles.modalCard}>
                         <Text style={styles.modalTitle}>Record Worker Payment</Text>
                         
@@ -283,7 +288,7 @@ export default function MemberProfileScreen({ route, navigation }) {
                             <TouchableOpacity onPress={handleAddPaymentLog}><Text style={styles.saveText}>Save Payment</Text></TouchableOpacity>
                         </View>
                     </View>
-                </View>
+                </KeyboardAvoidingView>
             </Modal>
 
             {/* Export Modal */}

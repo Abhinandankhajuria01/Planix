@@ -1,3 +1,13 @@
+const escapeHtml = (unsafe) => {
+    if (!unsafe && unsafe !== 0) return '';
+    return String(unsafe)
+         .replace(/&/g, "&amp;")
+         .replace(/</g, "&lt;")
+         .replace(/>/g, "&gt;")
+         .replace(/"/g, "&quot;")
+         .replace(/'/g, "&#039;");
+};
+
 export const generateProjectReportHtml = (project, tasks, members, payments, currencySymbol = '$') => {
     const budget = parseFloat(project.budget) || 0;
     const spent = parseFloat(project.spent) || 0;
@@ -9,9 +19,9 @@ export const generateProjectReportHtml = (project, tasks, members, payments, cur
         const displayAmt = isNaN(amt) ? '0' : amt.toLocaleString();
         return `
             <tr>
-                <td>${p.date || 'N/A'}</td>
-                <td><span class="badge badge-category">${p.category || 'Other'}</span></td>
-                <td>${p.description || '-'}</td>
+                <td>${escapeHtml(p.date || 'N/A')}</td>
+                <td><span class="badge badge-category">${escapeHtml(p.category || 'Other')}</span></td>
+                <td>${escapeHtml(p.description || '-')}</td>
                 <td class="amount">${currencySymbol}${displayAmt}</td>
             </tr>
         `;
@@ -22,8 +32,8 @@ export const generateProjectReportHtml = (project, tasks, members, payments, cur
             <span class="task-status ${t.completed ? 'completed' : 'pending'}">
                 ${t.completed ? '✓ Done' : '○ Pending'}
             </span>
-            <span class="task-desc">${t.desc || ''}</span>
-            <span class="task-date">${t.date || ''}</span>
+            <span class="task-desc">${escapeHtml(t.desc || '')}</span>
+            <span class="task-date">${escapeHtml(t.date || '')}</span>
         </div>
     `).join('');
 
@@ -32,8 +42,8 @@ export const generateProjectReportHtml = (project, tasks, members, payments, cur
         const displayPaid = isNaN(paid) ? '0' : paid.toLocaleString();
         return `
             <div class="member-card">
-                <div class="member-name">${m.name || 'Unknown'}</div>
-                <div class="member-role">${m.role || 'Worker'}</div>
+                <div class="member-name">${escapeHtml(m.name || 'Unknown')}</div>
+                <div class="member-role">${escapeHtml(m.role || 'Worker')}</div>
                 <div class="member-stats">Shifts Completed: ${m.shifts_done || 0}/${m.total_shifts || 0} • Paid: ${currencySymbol}${displayPaid}</div>
             </div>
         `;
@@ -200,21 +210,21 @@ export const generateProjectReportHtml = (project, tasks, members, payments, cur
     </head>
     <body>
         <div class="header">
-            <h1 class="title">${project.title || 'Project'}</h1>
+            <h1 class="title">${escapeHtml(project.title || 'Project')}</h1>
             <div class="subtitle">Project Report • Generated on ${new Date().toLocaleDateString()}</div>
         </div>
         
         <div class="grid-2">
             <div class="info-card">
                 <div class="info-label">Client Details</div>
-                <div class="info-val">${project.client_name || 'N/A'}</div>
-                <div style="font-size: 12px; color: #718096; margin-top: 3px;">${project.client_contact || ''}</div>
+                <div class="info-val">${escapeHtml(project.client_name || 'N/A')}</div>
+                <div style="font-size: 12px; color: #718096; margin-top: 3px;">${escapeHtml(project.client_contact || '')}</div>
             </div>
             <div class="info-card">
                 <div class="info-label">Project Details</div>
-                <div class="info-val">Location: ${project.location || 'N/A'}</div>
+                <div class="info-val">Location: ${escapeHtml(project.location || 'N/A')}</div>
                 <div style="font-size: 12px; color: #718096; margin-top: 3px;">
-                    Start: ${project.start_date || 'N/A'} • End: ${project.deadline || 'N/A'}
+                    Start: ${escapeHtml(project.start_date || 'N/A')} • End: ${escapeHtml(project.deadline || 'N/A')}
                 </div>
             </div>
         </div>
@@ -281,13 +291,13 @@ export const generateWorkerReportHtml = (member, logs, currencySymbol = '$') => 
         const displayAmt = isNaN(amt) ? '0' : amt.toLocaleString();
         return `
             <tr>
-                <td>${l.date || 'N/A'}</td>
+                <td>${escapeHtml(l.date || 'N/A')}</td>
                 <td>
-                    <span class="badge badge-type badge-${l.type}">
-                        ${l.type}
+                    <span class="badge badge-type badge-${escapeHtml(l.type)}">
+                        ${escapeHtml(l.type)}
                     </span>
                 </td>
-                <td>${l.description || '-'}</td>
+                <td>${escapeHtml(l.description || '-')}</td>
                 <td class="amount">${l.type === 'payment' ? `${currencySymbol}${displayAmt}` : '-'}</td>
             </tr>
         `;
@@ -430,18 +440,18 @@ export const generateWorkerReportHtml = (member, logs, currencySymbol = '$') => 
     </head>
     <body>
         <div class="header">
-            <h1 class="title">${member.name || 'Worker'}</h1>
+            <h1 class="title">${escapeHtml(member.name || 'Worker')}</h1>
             <div class="subtitle">Worker Report • Generated on ${new Date().toLocaleDateString()}</div>
         </div>
         
         <div class="grid-2">
             <div class="info-card">
                 <div class="info-label">Contact Details</div>
-                <div class="info-val">${member.contact_info || 'N/A'}</div>
+                <div class="info-val">${escapeHtml(member.contact_info || 'N/A')}</div>
             </div>
             <div class="info-card">
                 <div class="info-label">Worker Profile</div>
-                <div class="info-val">Role: ${member.role || 'Worker'}</div>
+                <div class="info-val">Role: ${escapeHtml(member.role || 'Worker')}</div>
                 <div style="font-size: 12px; color: #718096; margin-top: 3px;">
                     Rate: ${currencySymbol}${shiftRate}/shift • Target Shifts: ${member.total_shifts || '0'}
                 </div>

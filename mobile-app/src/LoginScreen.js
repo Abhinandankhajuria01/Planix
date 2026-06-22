@@ -15,8 +15,6 @@ export default function LoginScreen({ navigation }) {
         try {
             const result = await login(email, password);
             if (result.token) {
-                setCurrentUserToken(result.token);
-                await AsyncStorage.setItem('userToken', result.token);
                 navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
             }
         } catch (err) {

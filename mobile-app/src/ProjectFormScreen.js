@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ScrollView } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { addProject, updateProject } from './api';
@@ -11,6 +11,14 @@ export default function ProjectFormScreen({ route, navigation }) {
     const { currency } = useCurrency();
     const { theme } = useThemeContext();
     const styles = getStyles(theme);
+
+    const safeGoBack = () => {
+        if (navigation.canGoBack()) {
+            navigation.goBack();
+        } else {
+            navigation.replace('Main');
+        }
+    };
     
     const [formData, setFormData] = useState({
         title: existingProject?.title || '',
@@ -74,22 +82,25 @@ export default function ProjectFormScreen({ route, navigation }) {
                 await addProject(formData);
             }
             
-            navigation.goBack();
+            safeGoBack();
         } catch (err) {
             Alert.alert('Error', err.message);
         }
     };
 
     return (
-        <View style={styles.container}>
+        <KeyboardAvoidingView 
+            style={styles.container}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
             <View style={styles.header}>
                 <Text style={styles.title}>{existingProject ? 'Edit Project' : 'New Project'}</Text>
-                <TouchableOpacity onPress={() => navigation.goBack()}>
+                <TouchableOpacity onPress={safeGoBack}>
                     <Text style={styles.cancelBtn}>Cancel</Text>
                 </TouchableOpacity>
             </View>
             
-            <ScrollView style={styles.card} showsVerticalScrollIndicator={false}>
+            <ScrollView style={styles.card} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <Text style={styles.label}>Project Title</Text>
                 <TextInput style={styles.input} value={formData.title} onChangeText={t => updateField('title', t)} placeholder="e.g. Website Redesign" placeholderTextColor={theme.textSecondary} />
                 
@@ -195,7 +206,7 @@ export default function ProjectFormScreen({ route, navigation }) {
                 </TouchableOpacity>
                 <View style={{ height: 40 }} />
             </ScrollView>
-        </View>
+        </KeyboardAvoidingView>
     );
 }
 

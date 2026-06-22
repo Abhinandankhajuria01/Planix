@@ -9,6 +9,12 @@ data.db-journal
 data.db-shm
 data.db-wal
 
+# Environment / secrets — NEVER commit these
+.env
+.env.local
+.env.*.local
+# .env.example is safe to commit (no real secrets)
+
 # Mobile node modules and Expo files
 mobile-app/node_modules/
 mobile-app/.expo/

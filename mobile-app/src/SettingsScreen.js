@@ -1,19 +1,26 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Modal, TextInput } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
 import { useThemeContext } from './ThemeContext';
 import { useCurrency, CURRENCIES } from './CurrencyContext';
-import { updateProfileName, updatePassword } from './api';
+import { useLanguage, LANGUAGES } from './LanguageContext';
+import { updateProfileName, updatePassword, setCurrentUserToken } from './api';
+import { SYNC_QUEUE_KEY } from './SyncManager';
+import { error } from './logger';
 
 export default function SettingsScreen({ navigation }) {
     const { theme, isDarkMode, themeMode, changeThemeMode } = useThemeContext();
     const { currency, changeCurrency } = useCurrency();
+    const { language, changeLanguage, t } = useLanguage();
     const styles = getStyles(theme);
 
     const [userEmail, setUserEmail] = useState('');
     const [userName, setUserName] = useState('');
     const [editModalVisible, setEditModalVisible] = useState(false);
+    const [langModalVisible, setLangModalVisible] = useState(false);
+    const [currencyModalVisible, setCurrencyModalVisible] = useState(false);
     
     // Modal states
     const [editName, setEditName] = useState('');
@@ -22,27 +29,36 @@ export default function SettingsScreen({ navigation }) {
     const [confirmPassword, setConfirmPassword] = useState('');
     const [isSaving, setIsSaving] = useState(false);
 
+    const [langSearch, setLangSearch] = useState('');
+    const [currencySearch, setCurrencySearch] = useState('');
+
     useEffect(() => {
         fetchUser();
     }, []);
 
     const fetchUser = async () => {
-        const token = await AsyncStorage.getItem('userEmail');
-        const name = await AsyncStorage.getItem('userName');
-        if (token) setUserEmail(token);
-        if (name) setUserName(name);
+        try {
+            const email = await SecureStore.getItemAsync('userEmail');
+            const name = await AsyncStorage.getItem('userName');
+            if (email) setUserEmail(email);
+            if (name) setUserName(name);
+        } catch (e) {
+            error('[SettingsScreen] Failed to load user info', e);
+        }
     };
 
     const handleLogout = () => {
-        Alert.alert('Logout', 'Are you sure you want to log out?', [
+        Alert.alert(t('Logout'), 'Are you sure you want to log out?', [
             { text: 'Cancel', style: 'cancel' },
             { 
-                text: 'Logout', 
+                text: t('Logout'), 
                 style: 'destructive',
                 onPress: async () => {
-                    await AsyncStorage.removeItem('userToken');
-                    await AsyncStorage.removeItem('userEmail');
-                    await AsyncStorage.removeItem('userName');
+                    // Clear in-memory JWT so background tasks cannot fire after logout
+                    setCurrentUserToken(null);
+                    await SecureStore.deleteItemAsync('userToken');
+                    await SecureStore.deleteItemAsync('userEmail');
+                    await AsyncStorage.multiRemove(['userName', SYNC_QUEUE_KEY]);
                     navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
                 }
             }
@@ -70,7 +86,8 @@ export default function SettingsScreen({ navigation }) {
             if (oldPassword || newPassword || confirmPassword) {
                 if (!oldPassword) throw new Error("Please enter your current password.");
                 if (newPassword !== confirmPassword) throw new Error("New passwords do not match.");
-                if (newPassword.length < 6) throw new Error("New password must be at least 6 characters.");
+                if (newPassword.length < 8) throw new Error("New password must be at least 8 characters.");
+                if (newPassword.length > 128) throw new Error("New password is too long.");
                 
                 await updatePassword(oldPassword, newPassword);
                 Alert.alert("Success", "Password updated successfully!");
@@ -84,10 +101,20 @@ export default function SettingsScreen({ navigation }) {
         }
     };
 
+    const filteredLanguages = LANGUAGES.filter(l => 
+        l.name.toLowerCase().includes(langSearch.toLowerCase()) || 
+        l.nativeName.toLowerCase().includes(langSearch.toLowerCase())
+    );
+
+    const filteredCurrencies = CURRENCIES.filter(c => 
+        c.name.toLowerCase().includes(currencySearch.toLowerCase()) ||
+        c.code.toLowerCase().includes(currencySearch.toLowerCase())
+    );
+
     return (
         <ScrollView style={styles.container}>
             <View style={styles.headerContainer}>
-                <Text style={styles.header}>Settings</Text>
+                <Text style={styles.header}>{t("Settings")}</Text>
             </View>
 
             {/* Profile Section */}
@@ -128,7 +155,7 @@ export default function SettingsScreen({ navigation }) {
                     >
                         <View style={styles.rowLeft}>
                             <Ionicons name="sunny-outline" size={20} color={theme.text} style={styles.icon} />
-                            <Text style={styles.rowText}>Light Mode</Text>
+                            <Text style={styles.rowText}>{t("Light Mode")}</Text>
                         </View>
                         {themeMode === 'light' && <Ionicons name="checkmark" size={20} color={theme.primary} />}
                     </TouchableOpacity>
@@ -139,31 +166,44 @@ export default function SettingsScreen({ navigation }) {
                     >
                         <View style={styles.rowLeft}>
                             <Ionicons name="moon-outline" size={20} color={theme.text} style={styles.icon} />
-                            <Text style={styles.rowText}>Dark Mode</Text>
+                            <Text style={styles.rowText}>{t("Dark Mode")}</Text>
                         </View>
                         {themeMode === 'dark' && <Ionicons name="checkmark" size={20} color={theme.primary} />}
                     </TouchableOpacity>
                 </View>
             </View>
 
+            {/* Language Section */}
+            <View style={styles.section}>
+                <Text style={styles.sectionTitle}>{t("Language")}</Text>
+                <View style={styles.card}>
+                    <TouchableOpacity 
+                        style={styles.row}
+                        onPress={() => setLangModalVisible(true)}
+                    >
+                        <View style={styles.rowLeft}>
+                            <Ionicons name="globe-outline" size={20} color={theme.text} style={styles.icon} />
+                            <Text style={styles.rowText}>{language.nativeName} ({language.name})</Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={24} color={theme.textSecondary} />
+                    </TouchableOpacity>
+                </View>
+            </View>
+
             {/* Currency Section */}
             <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Currency</Text>
+                <Text style={styles.sectionTitle}>{t("Currency")}</Text>
                 <View style={styles.card}>
-                    {CURRENCIES.map((item, index) => (
-                        <View key={item.code}>
-                            <TouchableOpacity 
-                                style={styles.row}
-                                onPress={() => changeCurrency(item.code)}
-                            >
-                                <View style={styles.rowLeft}>
-                                    <Text style={styles.rowText}>{item.symbol} - {item.name}</Text>
-                                </View>
-                                {currency.code === item.code && <Ionicons name="checkmark" size={20} color={theme.primary} />}
-                            </TouchableOpacity>
-                            {index < CURRENCIES.length - 1 && <View style={styles.divider} />}
+                    <TouchableOpacity 
+                        style={styles.row}
+                        onPress={() => setCurrencyModalVisible(true)}
+                    >
+                        <View style={styles.rowLeft}>
+                            <Ionicons name="cash-outline" size={20} color={theme.text} style={styles.icon} />
+                            <Text style={styles.rowText}>{currency.symbol} - {currency.name}</Text>
                         </View>
-                    ))}
+                        <Ionicons name="chevron-forward" size={24} color={theme.textSecondary} />
+                    </TouchableOpacity>
                 </View>
             </View>
 
@@ -171,7 +211,7 @@ export default function SettingsScreen({ navigation }) {
             <View style={styles.section}>
                 <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
                     <Ionicons name="log-out-outline" size={20} color={theme.danger} style={{ marginRight: 8 }} />
-                    <Text style={styles.logoutButtonText}>Log Out</Text>
+                    <Text style={styles.logoutButtonText}>{t("Logout")}</Text>
                 </TouchableOpacity>
             </View>
             
@@ -179,7 +219,7 @@ export default function SettingsScreen({ navigation }) {
 
             {/* Edit Profile Modal */}
             <Modal visible={editModalVisible} animationType="slide" transparent={true}>
-                <View style={styles.modalOverlay}>
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
                     <View style={styles.modalContent}>
                         <View style={styles.modalHeader}>
                             <Text style={styles.modalTitle}>Edit Profile</Text>
@@ -245,8 +285,99 @@ export default function SettingsScreen({ navigation }) {
                             <View style={{ height: 40 }} />
                         </ScrollView>
                     </View>
-                </View>
+                </KeyboardAvoidingView>
             </Modal>
+
+            {/* Language Modal */}
+            <Modal visible={langModalVisible} animationType="slide" transparent={true}>
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
+                    <View style={styles.modalContent}>
+                        <View style={styles.modalHeader}>
+                            <Text style={styles.modalTitle}>{t("Select Language")}</Text>
+                            <TouchableOpacity onPress={() => setLangModalVisible(false)}>
+                                <Ionicons name="close" size={24} color={theme.text} />
+                            </TouchableOpacity>
+                        </View>
+
+                        <View style={styles.searchContainer}>
+                            <Ionicons name="search" size={18} color={theme.textSecondary} />
+                            <TextInput 
+                                style={styles.searchInput}
+                                placeholder="Search..."
+                                value={langSearch}
+                                onChangeText={setLangSearch}
+                            />
+                        </View>
+
+                        <ScrollView showsVerticalScrollIndicator={false}>
+                            {filteredLanguages.map((item, index) => (
+                                <View key={item.code}>
+                                    <TouchableOpacity 
+                                        style={styles.row}
+                                        onPress={() => {
+                                            changeLanguage(item.code);
+                                            setLangModalVisible(false);
+                                        }}
+                                    >
+                                        <View style={styles.rowLeft}>
+                                            <Text style={styles.rowText}>{item.nativeName} - {item.name}</Text>
+                                        </View>
+                                        {language.code === item.code && <Ionicons name="checkmark" size={20} color={theme.primary} />}
+                                    </TouchableOpacity>
+                                    {index < filteredLanguages.length - 1 && <View style={styles.divider} />}
+                                </View>
+                            ))}
+                            <View style={{ height: 40 }} />
+                        </ScrollView>
+                    </View>
+                </KeyboardAvoidingView>
+            </Modal>
+
+            {/* Currency Modal */}
+            <Modal visible={currencyModalVisible} animationType="slide" transparent={true}>
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
+                    <View style={styles.modalContent}>
+                        <View style={styles.modalHeader}>
+                            <Text style={styles.modalTitle}>{t("Select Currency")}</Text>
+                            <TouchableOpacity onPress={() => setCurrencyModalVisible(false)}>
+                                <Ionicons name="close" size={24} color={theme.text} />
+                            </TouchableOpacity>
+                        </View>
+
+                        <View style={styles.searchContainer}>
+                            <Ionicons name="search" size={18} color={theme.textSecondary} />
+                            <TextInput 
+                                style={styles.searchInput}
+                                placeholder="Search..."
+                                value={currencySearch}
+                                onChangeText={setCurrencySearch}
+                            />
+                        </View>
+
+                        <ScrollView showsVerticalScrollIndicator={false}>
+                            {filteredCurrencies.map((item, index) => (
+                                <View key={item.code}>
+                                    <TouchableOpacity 
+                                        style={styles.row}
+                                        onPress={() => {
+                                            changeCurrency(item.code);
+                                            setCurrencyModalVisible(false);
+                                        }}
+                                    >
+                                        <View style={styles.rowLeft}>
+                                            <Text style={styles.rowText}>{item.symbol} - {item.name}</Text>
+                                        </View>
+                                        {currency.code === item.code && <Ionicons name="checkmark" size={20} color={theme.primary} />}
+                                    </TouchableOpacity>
+                                    {index < filteredCurrencies.length - 1 && <View style={styles.divider} />}
+                                </View>
+                            ))}
+                            <View style={{ height: 40 }} />
+                        </ScrollView>
+                    </View>
+                </KeyboardAvoidingView>
+            </Modal>
+
         </ScrollView>
     );
 }
@@ -378,6 +509,21 @@ const getStyles = (theme) => StyleSheet.create({
     modalTitle: {
         fontSize: 22,
         fontWeight: 'bold',
+        color: theme.text,
+    },
+    searchContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: theme.isDark ? '#333' : '#F5F5F5',
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        marginBottom: 16,
+    },
+    searchInput: {
+        flex: 1,
+        marginLeft: 8,
+        fontSize: 14,
         color: theme.text,
     },
     inputLabel: {

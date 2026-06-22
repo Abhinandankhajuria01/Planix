@@ -1,22 +1,38 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, Image, KeyboardAvoidingView, Platform } from 'react-native';
-import { resetPassword } from './api';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, Image, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { resetPassword, sendOtp } from './api';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useThemeContext } from './ThemeContext';
+import { useThemeContext, lightTheme } from './ThemeContext';
 
 export default function ForgotPasswordScreen({ navigation }) {
     const [email, setEmail] = useState('');
     const [newPassword, setNewPassword] = useState('');
-    const { theme } = useThemeContext();
+    const [otp, setOtp] = useState('');
+    const [otpSent, setOtpSent] = useState(false);
+    const theme = lightTheme; // Force light mode for forgot password screen
     const styles = getStyles(theme);
+
+    const handleSendOtp = async () => {
+        try {
+            if (!email) {
+                Alert.alert('Error', 'Please enter your email first');
+                return;
+            }
+            await sendOtp(email, 'reset');
+            setOtpSent(true);
+            Alert.alert('OTP Sent', 'Check your email for the OTP code.');
+        } catch (err) {
+            Alert.alert('Error', err.message);
+        }
+    };
 
     const handleReset = async () => {
         try {
-            if (!email || !newPassword) {
+            if (!email || !otp || !newPassword) {
                 Alert.alert('Error', 'Please fill all fields');
                 return;
             }
-            await resetPassword(email, newPassword);
+            await resetPassword(email, otp, newPassword);
             Alert.alert('Success', 'Your password has been reset successfully.', [
                 { text: 'OK', onPress: () => navigation.goBack() }
             ]);
@@ -31,42 +47,73 @@ export default function ForgotPasswordScreen({ navigation }) {
             style={styles.container}
         >
             <KeyboardAvoidingView 
-                style={{ flex: 1, justifyContent: 'center' }}
+                style={{ flex: 1 }}
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             >
-                <Image 
-                    source={require('../assets/logo.png')} 
-                    style={styles.logo} 
-                    resizeMode="contain"
-                />
-                <View style={styles.card}>
-                    <Text style={styles.label}>Account Email</Text>
-                    <TextInput 
-                        style={styles.input} 
-                        value={email}
-                        onChangeText={setEmail}
-                        autoCapitalize="none"
-                        keyboardType="email-address"
-                        placeholderTextColor={theme.textSecondary}
-                    />
-                    
-                    <Text style={styles.label}>New Password</Text>
-                    <TextInput 
-                        style={styles.input} 
-                        value={newPassword}
-                        onChangeText={setNewPassword}
-                        secureTextEntry
-                        placeholderTextColor={theme.textSecondary}
-                    />
-                    
-                    <TouchableOpacity style={styles.button} onPress={handleReset}>
-                        <Text style={styles.buttonText}>Update Password</Text>
-                    </TouchableOpacity>
+                <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                    {/* Decorative Vector Shapes in Background */}
+                    <View style={styles.vectorCircleTopRight} />
+                    <View style={styles.vectorCircleBottomLeft} />
+                    <View style={styles.vectorDot} />
 
-                    <TouchableOpacity style={styles.linkButton} onPress={() => navigation.goBack()}>
-                        <Text style={styles.linkText}>Back to Log In</Text>
-                    </TouchableOpacity>
-                </View>
+                    <Image 
+                        source={require('../assets/logo.png')} 
+                        style={styles.logo} 
+                        resizeMode="contain"
+                    />
+                    <View style={styles.card}>
+                        <Text style={styles.label}>Account Email</Text>
+                        <TextInput 
+                            style={styles.input} 
+                            value={email}
+                            onChangeText={setEmail}
+                            autoCapitalize="none"
+                            keyboardType="email-address"
+                            editable={!otpSent}
+                            placeholderTextColor={theme.textSecondary}
+                        />
+                        
+                        {!otpSent ? (
+                            <>
+                                <TouchableOpacity style={styles.button} onPress={handleSendOtp}>
+                                    <Text style={styles.buttonText}>Send OTP</Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity style={styles.linkButton} onPress={() => navigation.goBack()}>
+                                    <Text style={styles.linkText}>Back to Log In</Text>
+                                </TouchableOpacity>
+                            </>
+                        ) : (
+                            <>
+                                <Text style={styles.label}>OTP Code</Text>
+                                <TextInput 
+                                    style={styles.input} 
+                                    value={otp}
+                                    onChangeText={setOtp}
+                                    keyboardType="number-pad"
+                                    placeholderTextColor={theme.textSecondary}
+                                />
+
+                                <Text style={styles.label}>New Password</Text>
+                                <TextInput 
+                                    style={styles.input} 
+                                    value={newPassword}
+                                    onChangeText={setNewPassword}
+                                    secureTextEntry
+                                    placeholderTextColor={theme.textSecondary}
+                                />
+                                
+                                <TouchableOpacity style={styles.button} onPress={handleReset}>
+                                    <Text style={styles.buttonText}>Update Password</Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity style={styles.linkButton} onPress={() => setOtpSent(false)}>
+                                    <Text style={styles.linkText}>Change Email</Text>
+                                </TouchableOpacity>
+                            </>
+                        )}
+                    </View>
+                </ScrollView>
             </KeyboardAvoidingView>
         </LinearGradient>
     );
@@ -76,13 +123,44 @@ const getStyles = (theme) => StyleSheet.create({
     container: {
         flex: 1,
         padding: 24,
+        overflow: 'hidden', // to keep vectors from spilling
+    },
+    vectorCircleTopRight: {
+        position: 'absolute',
+        top: -100,
+        right: -80,
+        width: 300,
+        height: 300,
+        borderRadius: 150,
+        backgroundColor: theme.primary,
+        opacity: 0.05,
+    },
+    vectorCircleBottomLeft: {
+        position: 'absolute',
+        bottom: -50,
+        left: -100,
+        width: 250,
+        height: 250,
+        borderRadius: 125,
+        backgroundColor: theme.primary,
+        opacity: 0.08,
+    },
+    vectorDot: {
+        position: 'absolute',
+        top: 150,
+        left: 40,
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: theme.primary,
+        opacity: 0.1,
     },
     logo: {
-        width: 380,
-        height: 190,
+        width: 300,
+        height: 150,
         alignSelf: 'center',
-        marginBottom: 5,
-        marginTop: -50,
+        marginBottom: 20,
+        marginTop: -30,
     },
     card: {
         backgroundColor: theme.card,

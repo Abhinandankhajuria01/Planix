@@ -1,14 +1,42 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { addToSyncQueue } from './SyncManager';
+import { log } from './logger';
+import BASE_URL from './config';
 
-// Define the Local/Production Backend Server URL.
-export const API_URL = "https://six-facts-stick.loca.lt";
+// Re-export the centralized API URL for backward compatibility.
+export const API_URL = BASE_URL;
+
+export let onSessionExpired = () => {};
+export const setOnSessionExpired = (callback) => {
+    onSessionExpired = callback;
+};
 
 export let currentUserToken = null;
 
 export const setCurrentUserToken = (token) => {
     currentUserToken = token;
 };
+
+/**
+ * Generate a UUID v4 without external dependencies.
+ * Replaces Date.now() to avoid millisecond-precision collisions (fixes issue #16).
+ */
+function generateUUID() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = Math.random() * 16 | 0;
+        const v = c === 'x' ? r : (r & 0x3 | 0x8);
+        return v.toString(16);
+    });
+}
+
+/**
+ * Returns the Authorization header value for all authenticated requests.
+ * Switches from the insecure 'user-email' header to a signed Bearer JWT (fixes issues #1, #2).
+ */
+function authHeader() {
+    return { 'Authorization': `Bearer ${currentUserToken}` };
+}
 
 // --- AUTHENTICATION ---
 
@@ -24,32 +52,62 @@ export const login = async (email, password) => {
         throw new Error(result.detail || 'Invalid email or password');
     }
     currentUserToken = result.token;
-    await AsyncStorage.setItem('userEmail', result.token);
+    await SecureStore.setItemAsync('userToken', result.token);
+    await SecureStore.setItemAsync('userEmail', cleanEmail);
     await AsyncStorage.setItem('userName', result.name || "");
     return result;
 };
 
-export const signup = async (name, email, password) => {
+export const signup = async (name, email, password, otp) => {
     const cleanEmail = email.trim().toLowerCase();
     const response = await fetch(`${API_URL}/signup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), email: cleanEmail, password: password })
+        body: JSON.stringify({ name: name.trim(), email: cleanEmail, password: password, otp: otp })
     });
     const result = await response.json();
     if (!response.ok) {
         throw new Error(result.detail || 'Signup failed');
     }
     currentUserToken = result.token;
-    await AsyncStorage.setItem('userEmail', result.token);
+    await SecureStore.setItemAsync('userToken', result.token);
+    await SecureStore.setItemAsync('userEmail', cleanEmail);
     await AsyncStorage.setItem('userName', result.name || "");
+    return result;
+};
+
+export const sendOtp = async (email, action) => {
+    const cleanEmail = email.trim().toLowerCase();
+    const response = await fetch(`${API_URL}/auth/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, action: action })
+    });
+    const result = await response.json();
+    if (!response.ok) {
+        throw new Error(result.detail || 'Failed to send OTP');
+    }
+    return result;
+};
+
+export const resetPassword = async (email, otp, newPassword) => {
+    const cleanEmail = email.trim().toLowerCase();
+    const response = await fetch(`${API_URL}/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, otp: otp, new_password: newPassword })
+    });
+    const result = await response.json();
+    if (!response.ok) {
+        throw new Error(result.detail || 'Failed to reset password');
+    }
     return result;
 };
 
 export const updateProfileName = async (newName) => {
     const response = await fetch(`${API_URL}/user/profile`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+        headers: { 'Content-Type': 'application/json', ...authHeader() },
         body: JSON.stringify({ name: newName })
     });
     const result = await response.json();
@@ -61,7 +119,7 @@ export const updateProfileName = async (newName) => {
 export const updatePassword = async (oldPassword, newPassword) => {
     const response = await fetch(`${API_URL}/user/password`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+        headers: { 'Content-Type': 'application/json', ...authHeader() },
         body: JSON.stringify({ old_password: oldPassword, new_password: newPassword })
     });
     const result = await response.json();
@@ -74,15 +132,23 @@ export const updatePassword = async (oldPassword, newPassword) => {
 const fetchWithCache = async (url, options, cacheKey) => {
     try {
         const response = await fetch(url, options);
+        if (response.status === 401) {
+            currentUserToken = null;
+            await SecureStore.deleteItemAsync('userToken');
+            onSessionExpired();
+            throw new Error("Session expired. Please log in again.");
+        }
         const result = await response.json();
         if (response.ok) {
             await AsyncStorage.setItem(cacheKey, JSON.stringify(result));
         }
         return { response, result };
     } catch (error) {
+        // Only serve from cache on genuine network errors (TypeError)
+        if (!(error instanceof TypeError)) throw error;
         const cached = await AsyncStorage.getItem(cacheKey);
         if (cached) {
-            console.log(`[Offline] Serving ${cacheKey} from cache`);
+            log(`[Offline] Serving ${cacheKey} from cache`);
             return { response: { ok: true }, result: JSON.parse(cached) };
         }
         throw new Error("Device offline and no cached data available.");
@@ -90,11 +156,10 @@ const fetchWithCache = async (url, options, cacheKey) => {
 };
 
 const handleOfflineMutation = async (endpoint, method, bodyObj, optimisticAction) => {
-    console.log(`[Offline] Queuing request: ${method} ${endpoint}`);
+    log(`[Offline] Queuing request: ${method} ${endpoint}`);
     await addToSyncQueue({
         endpoint: endpoint,
         method: method,
-        headers: { 'Content-Type': 'application/json' },
         body: bodyObj
     });
     if (optimisticAction) {
@@ -107,10 +172,7 @@ const handleOfflineMutation = async (endpoint, method, bodyObj, optimisticAction
 export const getProjects = async () => {
     const { response, result } = await fetchWithCache(`${API_URL}/projects`, {
         method: 'GET',
-        headers: {
-            'Content-Type': 'application/json',
-            'user-email': currentUserToken
-        }
+        headers: { 'Content-Type': 'application/json', ...authHeader() }
     }, '@cache_projects');
 
     if (!response.ok) {
@@ -123,7 +185,7 @@ export const getProjects = async () => {
 };
 
 export const addProject = async (projectData) => {
-    const newId = Date.now().toString();
+    const newId = generateUUID();
     const bodyObj = {
         id: newId,
         title: projectData.title,
@@ -142,13 +204,15 @@ export const addProject = async (projectData) => {
     try {
         const response = await fetch(`${API_URL}/projects`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(bodyObj)
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to save project');
         return { success: true, id: newId };
     } catch (error) {
+        // Only queue offline if it's a network error, not a server rejection (fixes issue #10)
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/projects`, 'POST', bodyObj, async () => {
             const cached = await AsyncStorage.getItem('@cache_projects');
             if (cached) {
@@ -178,16 +242,18 @@ export const updateProject = async (id, projectData) => {
     };
 
     try {
-        const response = await fetch(`${API_URL}/projects`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+        // Use PUT /projects/{id} for updates — semantically correct (fixes issue #9)
+        const response = await fetch(`${API_URL}/projects/${id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(bodyObj)
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to update project');
         return { success: true };
     } catch (error) {
-        await handleOfflineMutation(`/projects`, 'POST', bodyObj, async () => {
+        if (!(error instanceof TypeError)) throw error;
+        await handleOfflineMutation(`/projects/${id}`, 'PUT', bodyObj, async () => {
             const cached = await AsyncStorage.getItem('@cache_projects');
             if (cached) {
                 let list = JSON.parse(cached);
@@ -203,12 +269,13 @@ export const deleteProject = async (id) => {
     try {
         const response = await fetch(`${API_URL}/projects/${id}`, {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken }
+            headers: { 'Content-Type': 'application/json', ...authHeader() }
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to delete project');
         return { success: true };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/projects/${id}`, 'DELETE', null, async () => {
             const cached = await AsyncStorage.getItem('@cache_projects');
             if (cached) {
@@ -226,10 +293,7 @@ export const deleteProject = async (id) => {
 export const getTasks = async () => {
     const { response, result } = await fetchWithCache(`${API_URL}/tasks`, {
         method: 'GET',
-        headers: {
-            'Content-Type': 'application/json',
-            'user-email': currentUserToken
-        }
+        headers: { 'Content-Type': 'application/json', ...authHeader() }
     }, '@cache_tasks');
 
     if (!response.ok) {
@@ -243,7 +307,7 @@ export const getTasks = async () => {
 };
 
 export const addTask = async (projectId, desc, date, time, highPriority) => {
-    const newId = Date.now().toString();
+    const newId = generateUUID();
     const bodyObj = {
         id: newId,
         project_id: projectId || 'global',
@@ -259,13 +323,14 @@ export const addTask = async (projectId, desc, date, time, highPriority) => {
     try {
         const response = await fetch(`${API_URL}/tasks`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(bodyObj)
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to save task');
         return { success: true, id: newId };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/tasks`, 'POST', bodyObj, async () => {
             const cached = await AsyncStorage.getItem('@cache_tasks');
             if (cached) {
@@ -282,7 +347,7 @@ export const updateTaskCompleted = async (id, completed) => {
     const allTasks = await getTasks();
     const taskToUpdate = allTasks.find(t => t.id === id);
     if (!taskToUpdate) throw new Error('Task not found');
-    
+
     const bodyObj = {
         id: id,
         project_id: taskToUpdate.project_id || 'global',
@@ -298,13 +363,14 @@ export const updateTaskCompleted = async (id, completed) => {
     try {
         const response = await fetch(`${API_URL}/tasks`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(bodyObj)
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to update task');
         return { success: true };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/tasks`, 'POST', bodyObj, async () => {
             const cached = await AsyncStorage.getItem('@cache_tasks');
             if (cached) {
@@ -326,12 +392,13 @@ export const deleteTask = async (id) => {
     try {
         const response = await fetch(`${API_URL}/tasks/${id}`, {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken }
+            headers: { 'Content-Type': 'application/json', ...authHeader() }
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to delete task');
         return { success: true };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/tasks/${id}`, 'DELETE', null, async () => {
             const cached = await AsyncStorage.getItem('@cache_tasks');
             if (cached) {
@@ -349,7 +416,7 @@ export const deleteTask = async (id) => {
 export const getProjectMembers = async (projectId) => {
     const { response, result } = await fetchWithCache(`${API_URL}/project_members/${projectId}`, {
         method: 'GET',
-        headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken }
+        headers: { 'Content-Type': 'application/json', ...authHeader() }
     }, `@cache_members_${projectId}`);
 
     if (!response.ok) throw new Error(result.detail || 'Failed to fetch project members');
@@ -357,7 +424,7 @@ export const getProjectMembers = async (projectId) => {
 };
 
 export const addProjectMember = async (projectId, memberData) => {
-    const newId = Date.now().toString();
+    const newId = generateUUID();
     const bodyObj = {
         id: newId,
         project_id: projectId,
@@ -371,13 +438,14 @@ export const addProjectMember = async (projectId, memberData) => {
     try {
         const response = await fetch(`${API_URL}/project_members`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(bodyObj)
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to save project member');
         return { success: true, id: newId };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/project_members`, 'POST', bodyObj, async () => {
             const cacheKey = `@cache_members_${projectId}`;
             const cached = await AsyncStorage.getItem(cacheKey);
@@ -402,30 +470,30 @@ export const updateMemberStats = async (id, shiftsDone, holidays, moneyPaid) => 
     try {
         const response = await fetch(`${API_URL}/project_members/stats`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(bodyObj)
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to update member statistics');
         return { success: true };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/project_members/stats`, 'POST', bodyObj);
         return { success: true };
     }
 };
 
 export const deleteProjectMember = async (id) => {
-    // We would ideally need projectId for optimistic removal, but we don't have it here. 
-    // It will sync in background and clear on next online fetch.
     try {
         const response = await fetch(`${API_URL}/project_members/${id}`, {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken }
+            headers: { 'Content-Type': 'application/json', ...authHeader() }
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to delete project member');
         return { success: true };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/project_members/${id}`, 'DELETE', null);
         return { success: true };
     }
@@ -436,7 +504,7 @@ export const deleteProjectMember = async (id) => {
 export const getProjectPayments = async (projectId) => {
     const { response, result } = await fetchWithCache(`${API_URL}/projects/${projectId}/payments`, {
         method: 'GET',
-        headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken }
+        headers: { 'Content-Type': 'application/json', ...authHeader() }
     }, `@cache_payments_${projectId}`);
 
     if (!response.ok) throw new Error(result.detail || 'Failed to fetch project payments');
@@ -444,7 +512,7 @@ export const getProjectPayments = async (projectId) => {
 };
 
 export const addProjectPayment = async (projectId, paymentData) => {
-    const newId = Date.now().toString();
+    const newId = generateUUID();
     const bodyObj = {
         id: newId,
         project_id: projectId,
@@ -457,13 +525,14 @@ export const addProjectPayment = async (projectId, paymentData) => {
     try {
         const response = await fetch(`${API_URL}/projects/${projectId}/payments`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(bodyObj)
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to add project payment');
         return { success: true, id: newId };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/projects/${projectId}/payments`, 'POST', bodyObj, async () => {
             const cacheKey = `@cache_payments_${projectId}`;
             const cached = await AsyncStorage.getItem(cacheKey);
@@ -481,12 +550,13 @@ export const deleteProjectPayment = async (paymentId) => {
     try {
         const response = await fetch(`${API_URL}/projects/payments/${paymentId}`, {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken }
+            headers: { 'Content-Type': 'application/json', ...authHeader() }
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to delete project payment');
         return { success: true };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/projects/payments/${paymentId}`, 'DELETE', null);
         return { success: true };
     }
@@ -497,7 +567,7 @@ export const deleteProjectPayment = async (paymentId) => {
 export const getMemberLogs = async (memberId) => {
     const { response, result } = await fetchWithCache(`${API_URL}/members/${memberId}/logs`, {
         method: 'GET',
-        headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken }
+        headers: { 'Content-Type': 'application/json', ...authHeader() }
     }, `@cache_logs_${memberId}`);
 
     if (!response.ok) throw new Error(result.detail || 'Failed to fetch member logs');
@@ -505,7 +575,7 @@ export const getMemberLogs = async (memberId) => {
 };
 
 export const addMemberLog = async (memberId, logData) => {
-    const newId = Date.now().toString();
+    const newId = generateUUID();
     const bodyObj = {
         id: newId,
         member_id: memberId,
@@ -518,13 +588,14 @@ export const addMemberLog = async (memberId, logData) => {
     try {
         const response = await fetch(`${API_URL}/members/${memberId}/logs`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(bodyObj)
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to add member log');
         return { success: true, id: newId };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/members/${memberId}/logs`, 'POST', bodyObj, async () => {
             const cacheKey = `@cache_logs_${memberId}`;
             const cached = await AsyncStorage.getItem(cacheKey);
@@ -542,12 +613,13 @@ export const deleteMemberLog = async (logId) => {
     try {
         const response = await fetch(`${API_URL}/members/logs/${logId}`, {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken }
+            headers: { 'Content-Type': 'application/json', ...authHeader() }
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to delete member log');
         return { success: true };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/members/logs/${logId}`, 'DELETE', null);
         return { success: true };
     }
@@ -558,7 +630,7 @@ export const deleteMemberLog = async (logId) => {
 export const getProjectPhotos = async (projectId) => {
     const { response, result } = await fetchWithCache(`${API_URL}/projects/${projectId}/photos`, {
         method: 'GET',
-        headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken }
+        headers: { 'Content-Type': 'application/json', ...authHeader() }
     }, `@cache_photos_${projectId}`);
 
     if (!response.ok) throw new Error(result.detail || 'Failed to fetch project photos');
@@ -566,7 +638,7 @@ export const getProjectPhotos = async (projectId) => {
 };
 
 export const addProjectPhoto = async (projectId, photoData) => {
-    const newId = Date.now().toString();
+    const newId = generateUUID();
     const bodyObj = {
         id: newId,
         project_id: projectId,
@@ -578,13 +650,14 @@ export const addProjectPhoto = async (projectId, photoData) => {
     try {
         const response = await fetch(`${API_URL}/projects/${projectId}/photos`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken },
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
             body: JSON.stringify(bodyObj)
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to add project photo');
         return { success: true, id: newId };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/projects/${projectId}/photos`, 'POST', bodyObj, async () => {
             const cacheKey = `@cache_photos_${projectId}`;
             const cached = await AsyncStorage.getItem(cacheKey);
@@ -602,12 +675,13 @@ export const deleteProjectPhoto = async (photoId) => {
     try {
         const response = await fetch(`${API_URL}/projects/photos/${photoId}`, {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json', 'user-email': currentUserToken }
+            headers: { 'Content-Type': 'application/json', ...authHeader() }
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Failed to delete project photo');
         return { success: true };
     } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
         await handleOfflineMutation(`/projects/photos/${photoId}`, 'DELETE', null);
         return { success: true };
     }

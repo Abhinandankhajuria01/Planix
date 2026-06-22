@@ -1,18 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, Alert, LayoutAnimation, Animated, Modal } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, TextInput } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { getProjects, deleteProject } from './api';
-import { useCurrency, CURRENCIES } from './CurrencyContext';
+import { getProjects } from './api';
+import { useCurrency } from './CurrencyContext';
 import { useThemeContext } from './ThemeContext';
+import { useLanguage } from './LanguageContext';
+import { error } from './logger';
 
 export default function HomeScreen({ navigation }) {
     const [projects, setProjects] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [currentTime, setCurrentTime] = useState(new Date());
+    
     const isFocused = useIsFocused();
-    const { currency, changeCurrency } = useCurrency();
+    const { currency } = useCurrency();
     const { theme } = useThemeContext();
+    const { language, t } = useLanguage();
     const styles = getStyles(theme);
 
     useEffect(() => {
@@ -21,75 +26,153 @@ export default function HomeScreen({ navigation }) {
         }
     }, [isFocused]);
 
+    useEffect(() => {
+        const timer = setInterval(() => {
+            setCurrentTime(new Date());
+        }, 10000); // Update every 10 seconds to catch minute changes quickly
+        return () => clearInterval(timer);
+    }, []);
+
     const loadProjects = async () => {
         try {
             const data = await getProjects();
             setProjects(data);
         } catch (err) {
-            console.error(err);
+            error(err);
         } finally {
             setLoading(false);
         }
     };
 
-    const handleDelete = (id) => {
-        Alert.alert('Delete Project', 'Are you sure you want to delete this project?', [
-            { text: 'Cancel', style: 'cancel' },
-            { 
-                text: 'Delete', 
-                style: 'destructive',
-                onPress: async () => {
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                    await deleteProject(id);
-                    loadProjects();
-                }
-            }
-        ]);
+    const getUrgencyColor = (deadlineStr) => {
+        if (!deadlineStr) return theme.textSecondary;
+        
+        let dateParts = deadlineStr.split('/');
+        let deadlineDate;
+        if (dateParts.length === 3) {
+            deadlineDate = new Date(dateParts[2], dateParts[1] - 1, dateParts[0]);
+        } else {
+            deadlineDate = new Date(deadlineStr);
+        }
+
+        if (isNaN(deadlineDate.getTime())) return theme.textSecondary;
+
+        const now = new Date();
+        const diffTime = deadlineDate - now;
+        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+        if (diffDays < 0) return theme.danger; // Overdue
+        if (diffDays <= 3) return theme.danger;
+        if (diffDays <= 7) return theme.warning;
+        return theme.success;
     };
 
-    const renderProject = ({ item, index }) => (
-        <TouchableOpacity 
-            style={styles.card} 
-            onPress={() => navigation.navigate('ProjectDetail', { project: item })}
-        >
-            <View style={styles.cardHeader}>
-                <View style={{ flex: 1 }}>
-                    <Text style={styles.cardTitle}>{item.title}</Text>
-                    <Text style={[
-                        styles.cardStatus,
-                        item.status === 'Active' && { color: theme.success },
-                        item.status === 'Planned' && { color: theme.warning },
-                        item.status === 'Completed' && { color: theme.text },
-                        item.status === 'Terminated' && { color: theme.danger }
-                    ]}>{item.status}</Text>
-                </View>
-                <View style={{ alignItems: 'flex-end', justifyContent: 'center' }}>
-                    <TouchableOpacity onPress={() => navigation.navigate('ProjectForm', { project: item })} style={[styles.actionBtn, { paddingBottom: 8 }]}>
-                        <Text style={styles.actionText}>Edit</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => handleDelete(item.id)} style={styles.actionBtn}>
-                        <Text style={[styles.actionText, { color: theme.danger }]}>Delete</Text>
-                    </TouchableOpacity>
-                </View>
-            </View>
-        </TouchableOpacity>
+    const filteredProjects = projects.filter(p => 
+        p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (p.client_name && p.client_name.toLowerCase().includes(searchQuery.toLowerCase()))
     );
+
+    const renderProject = ({ item }) => {
+        const budget = parseFloat(item.budget || 0);
+        const spent = parseFloat(item.amount_spent || item.spent || 0);
+        const progressPercentage = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
+        
+        return (
+            <TouchableOpacity 
+                style={styles.card} 
+                onPress={() => navigation.navigate('ProjectDetail', { project: item })}
+            >
+                <View style={styles.cardHeader}>
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.cardTitle}>{item.title}</Text>
+                        <Text style={[
+                            styles.cardStatus,
+                            item.status === 'Active' && { color: theme.success },
+                            item.status === 'Planned' && { color: theme.warning },
+                            item.status === 'Completed' && { color: theme.text },
+                            item.status === 'Terminated' && { color: theme.danger }
+                        ]}>{item.status}</Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', justifyContent: 'center' }}>
+                        <TouchableOpacity onPress={() => navigation.navigate('ProjectForm', { project: item })} style={styles.actionBtn}>
+                            <Text style={styles.actionText}>Edit</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+
+                {/* Deadline */}
+                <View style={styles.metaRow}>
+                    <Ionicons name="calendar-outline" size={14} color={theme.textSecondary} />
+                    <Text style={styles.metaLabel}> Deadline: </Text>
+                    <Text style={[styles.metaValue, { color: getUrgencyColor(item.deadline), fontWeight: 'bold' }]}>
+                        {item.deadline || 'None'}
+                    </Text>
+                </View>
+
+                {/* Progress / Budget */}
+                <View style={styles.progressSection}>
+                    <View style={styles.progressHeader}>
+                        <Text style={styles.metaLabel}>Budget: {currency.symbol}{budget.toLocaleString()}</Text>
+                        <Text style={styles.metaLabel}>Spent: {currency.symbol}{spent.toLocaleString()}</Text>
+                    </View>
+                    <View style={styles.progressContainer}>
+                        <View style={[styles.progressBar, { width: `${progressPercentage}%`, backgroundColor: progressPercentage > 90 ? theme.danger : progressPercentage > 75 ? theme.warning : theme.primary }]} />
+                    </View>
+                </View>
+            </TouchableOpacity>
+        );
+    };
+
+    // Safe locale string logic
+    let formattedDate = "";
+    let formattedTime = "";
+    try {
+        formattedDate = currentTime.toLocaleDateString(language.code, { weekday: 'long', month: 'long', day: 'numeric' });
+        formattedTime = currentTime.toLocaleTimeString(language.code, { hour: '2-digit', minute: '2-digit' });
+    } catch (e) {
+        // Fallback if the JS engine doesn't support the locale
+        formattedDate = currentTime.toLocaleDateString();
+        formattedTime = currentTime.toLocaleTimeString();
+    }
 
     return (
         <View style={styles.container}>
             <View style={styles.topRow}>
-                <Text style={styles.header}>All Projects</Text>
+                <View>
+                    <Text style={styles.header}>{t("All Projects")}</Text>
+                    <Text style={styles.timeText}>{formattedDate} • {formattedTime}</Text>
+                </View>
             </View>
+
+            <View style={styles.searchContainer}>
+                <Ionicons name="search-outline" size={20} color={theme.textSecondary} style={styles.searchIcon} />
+                <TextInput 
+                    style={styles.searchInput}
+                    placeholder={t("Search projects...")}
+                    placeholderTextColor={theme.textSecondary}
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                />
+                {searchQuery.length > 0 && (
+                    <TouchableOpacity onPress={() => setSearchQuery('')}>
+                        <Ionicons name="close-circle" size={20} color={theme.textSecondary} />
+                    </TouchableOpacity>
+                )}
+            </View>
+
             {loading ? (
                 <ActivityIndicator size="large" color={theme.primary} />
-            ) : projects.length === 0 ? (
-                <Text style={styles.emptyText}>No projects yet.</Text>
+            ) : filteredProjects.length === 0 ? (
+                <Text style={styles.emptyText}>
+                    {searchQuery ? t("No projects match your search.") : t("No projects yet.")}
+                </Text>
             ) : (
                 <FlatList
-                    data={projects}
+                    data={filteredProjects}
                     keyExtractor={item => item.id}
                     renderItem={renderProject}
                     contentContainerStyle={{ paddingBottom: 20 }}
+                    showsVerticalScrollIndicator={false}
                 />
             )}
             
@@ -110,21 +193,42 @@ const getStyles = (theme) => StyleSheet.create({
         padding: 16,
     },
     header: {
-        fontSize: 24,
+        fontSize: 28,
         fontWeight: 'bold',
         color: theme.text,
+        marginBottom: 4,
+    },
+    timeText: {
+        fontSize: 14,
+        color: theme.primary,
+        fontWeight: '600',
+        textTransform: 'capitalize',
     },
     topRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        alignItems: 'center',
+        alignItems: 'flex-start',
         marginBottom: 20,
         marginTop: 10,
     },
-    logoutText: {
-        color: theme.danger,
+    searchContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: theme.card,
+        borderRadius: 16,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        marginBottom: 20,
+        borderWidth: 1,
+        borderColor: theme.border,
+    },
+    searchIcon: {
+        marginRight: 10,
+    },
+    searchInput: {
+        flex: 1,
+        color: theme.text,
         fontSize: 16,
-        fontWeight: '600',
     },
     emptyText: {
         color: theme.textSecondary,
@@ -137,36 +241,70 @@ const getStyles = (theme) => StyleSheet.create({
         borderRadius: 20,
         padding: 20,
         marginBottom: 16,
-        borderWidth: 0,
+        borderWidth: 1,
+        borderColor: theme.border,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.05,
+        shadowRadius: 10,
+        elevation: 2,
+    },
+    cardHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        marginBottom: 12,
     },
     cardTitle: {
         fontSize: 18,
         fontWeight: 'bold',
         color: theme.text,
-        marginBottom: 8,
+        marginBottom: 4,
     },
     cardStatus: {
         color: theme.primary,
         fontSize: 13,
         fontWeight: '600',
-        marginBottom: 8,
-    },
-    cardHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-    },
-    cardActions: {
-        flexDirection: 'row',
     },
     actionBtn: {
-        marginLeft: 12,
-        padding: 4,
+        padding: 6,
+        backgroundColor: theme.isDark ? 'rgba(74, 144, 226, 0.1)' : 'rgba(13, 50, 94, 0.05)',
+        borderRadius: 8,
     },
     actionText: {
         color: theme.primary,
-        fontSize: 14,
-        fontWeight: '600',
+        fontSize: 13,
+        fontWeight: 'bold',
+    },
+    metaRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 16,
+    },
+    metaLabel: {
+        color: theme.textSecondary,
+        fontSize: 13,
+    },
+    metaValue: {
+        fontSize: 13,
+    },
+    progressSection: {
+        marginTop: 4,
+    },
+    progressHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        marginBottom: 8,
+    },
+    progressContainer: {
+        height: 6,
+        backgroundColor: theme.isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
+        borderRadius: 3,
+        overflow: 'hidden',
+    },
+    progressBar: {
+        height: '100%',
+        borderRadius: 3,
     },
     fab: {
         position: 'absolute',
@@ -180,7 +318,7 @@ const getStyles = (theme) => StyleSheet.create({
         alignItems: 'center',
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.1,
+        shadowOpacity: 0.2,
         shadowRadius: 5,
         elevation: 5,
     },
@@ -188,53 +326,5 @@ const getStyles = (theme) => StyleSheet.create({
         fontSize: 32,
         color: '#FFFFFF',
         lineHeight: 34,
-    },
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: theme.overlay,
-        justifyContent: 'flex-end',
-    },
-    modalContent: {
-        backgroundColor: theme.background,
-        borderTopLeftRadius: 30,
-        borderTopRightRadius: 30,
-        padding: 24,
-        paddingBottom: 40,
-    },
-    modalHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 20,
-    },
-    modalTitle: {
-        fontSize: 22,
-        fontWeight: 'bold',
-        color: theme.text,
-    },
-    sectionTitle: {
-        fontSize: 16,
-        fontWeight: '600',
-        color: theme.textSecondary,
-        marginBottom: 12,
-    },
-    currencyOption: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingVertical: 14,
-        paddingHorizontal: 16,
-        borderRadius: 12,
-        backgroundColor: theme.card,
-        marginBottom: 8,
-    },
-    currencyOptionSelected: {
-        backgroundColor: theme.cardSecondary,
-        borderWidth: 1,
-        borderColor: theme.primary,
-    },
-    currencyText: {
-        fontSize: 16,
-        color: theme.text,
     }
 });

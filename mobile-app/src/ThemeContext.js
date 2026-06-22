@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { log } from './logger';
 
 export const lightTheme = {
   isDark: false,
@@ -67,7 +68,7 @@ export const ThemeProvider = ({ children }) => {
           setThemeMode(storedTheme);
         }
       } catch (e) {
-        console.log('Failed to load theme mode', e);
+        log('Failed to load theme mode', e);
       }
     };
     loadTheme();
@@ -78,7 +79,7 @@ export const ThemeProvider = ({ children }) => {
     try {
       await AsyncStorage.setItem('@theme_mode', mode);
     } catch (e) {
-      console.log('Failed to save theme mode', e);
+      log('Failed to save theme mode', e);
     }
   };
 

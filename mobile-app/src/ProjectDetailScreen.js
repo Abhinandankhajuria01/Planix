@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, Alert, Platform, Linking, Image } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, Alert, Platform, Linking, Image, KeyboardAvoidingView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -18,14 +18,21 @@ import {
     deleteProjectPayment,
     getProjectPhotos,
     addProjectPhoto,
-    deleteProjectPhoto
+    deleteProjectPhoto,
+    deleteProject
 } from './api';
 import { generateProjectReportHtml } from './reportGenerator';
 import { exportPdf } from './pdfExporter';
 import { useCurrency } from './CurrencyContext';
 import { useThemeContext } from './ThemeContext';
+import { error } from './logger';
 
 export default function ProjectDetailScreen({ route, navigation }) {
+    if (!route.params || !route.params.project || !route.params.project.id) {
+        setTimeout(() => navigation.navigate('Main'), 0);
+        return null;
+    }
+
     const [currentProject, setCurrentProject] = useState(route.params.project);
     const [tasks, setTasks] = useState([]);
     const [members, setMembers] = useState([]);
@@ -56,6 +63,9 @@ export default function ProjectDetailScreen({ route, navigation }) {
         if (isFocused) {
             loadData();
         }
+    }, [isFocused]);
+
+    useEffect(() => {
         navigation.setOptions({
             headerTitle: '',
             headerBackTitle: 'Back to Projects',
@@ -67,7 +77,7 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 </TouchableOpacity>
             )
         });
-    }, [isFocused, currentProject, navigation, theme]);
+    }, [currentProject, navigation, theme]);
 
     const loadData = async () => {
         const t = await getTasksForProject(currentProject.id);
@@ -79,14 +89,14 @@ export default function ProjectDetailScreen({ route, navigation }) {
             const p = await getProjectPayments(currentProject.id);
             setPayments(p);
         } catch (err) {
-            console.error("Error loading payments:", err);
+            error("Error loading payments:", err);
         }
 
         try {
             const ph = await getProjectPhotos(currentProject.id);
             setPhotos(ph);
         } catch (err) {
-            console.error("Error loading photos:", err);
+            error("Error loading photos:", err);
         }
 
         try {
@@ -96,7 +106,7 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 setCurrentProject(updatedProj);
             }
         } catch (err) {
-            console.error("Error refreshing project details:", err);
+            error("Error refreshing project details:", err);
         }
     };
 
@@ -178,6 +188,24 @@ export default function ProjectDetailScreen({ route, navigation }) {
         );
     };
 
+    const handleDeleteProject = () => {
+        Alert.alert(
+            "Delete Project",
+            "Are you sure you want to delete this project? This action cannot be undone.",
+            [
+                { text: "Cancel", style: "cancel" },
+                { 
+                    text: "Delete", 
+                    style: "destructive", 
+                    onPress: async () => {
+                        await deleteProject(currentProject.id);
+                        navigation.goBack();
+                    }
+                }
+            ]
+        );
+    };
+
     const handleExportReport = async (option) => {
         setExportModalVisible(false);
         const html = generateProjectReportHtml(currentProject, tasks, members, payments, currency.symbol);
@@ -199,7 +227,7 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 Alert.alert('Success', 'Document uploaded successfully!');
             }
         } catch (err) {
-            console.error(err);
+            error(err);
         }
     };
 
@@ -306,9 +334,9 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 </View>
             </View>
 
-            {/* Profit Tracker card */}
+            {/* Finance Tracker card */}
             <View style={styles.profitCard}>
-                <Text style={styles.cardHeader}>Profit Tracker</Text>
+                <Text style={styles.cardHeader}>Finance Tracker</Text>
                 
                 <View style={styles.mainMetrics}>
                     <View style={styles.metricItemBox}>
@@ -383,31 +411,41 @@ export default function ProjectDetailScreen({ route, navigation }) {
             <View style={styles.listContainer}>
                 {members.length === 0 ? <Text style={styles.emptyText}>No team members assigned.</Text> : null}
                 {members.map(m => (
-                    <TouchableOpacity key={m.id} style={styles.memberCard} onPress={() => navigation.navigate('MemberProfile', { member: m })}>
-                        <Text style={styles.linkItem}>• {m.name} - {m.role}</Text>
-                        {(m.contact_info || m.total_shifts || m.shift_rate) && (
-                            <View style={styles.memberMetaRow}>
-                                {m.contact_info ? (
-                                    <View style={styles.memberMetaItem}>
-                                        <Ionicons name="mail-outline" size={12} color={theme.textSecondary} />
-                                        <Text style={styles.memberMeta}> {m.contact_info}</Text>
-                                    </View>
-                                ) : null}
-                                {m.total_shifts ? (
-                                    <View style={styles.memberMetaItem}>
-                                        <Ionicons name="time-outline" size={12} color={theme.textSecondary} />
-                                        <Text style={styles.memberMeta}> Shifts: {m.total_shifts}</Text>
-                                    </View>
-                                ) : null}
-                                {m.shift_rate ? (
-                                    <View style={styles.memberMetaItem}>
-                                        <Ionicons name="cash-outline" size={12} color={theme.textSecondary} />
-                                        <Text style={styles.memberMeta}> Rate: {currency.symbol}{m.shift_rate}/shift</Text>
-                                    </View>
-                                ) : null}
-                            </View>
-                        )}
-                    </TouchableOpacity>
+                    <View key={m.id} style={[styles.memberCard, { flexDirection: 'row', alignItems: 'center' }]}>
+                        <TouchableOpacity style={{ flex: 1 }} onPress={() => navigation.navigate('MemberProfile', { member: m })}>
+                            <Text style={styles.linkItem}>• {m.name} - {m.role}</Text>
+                            {(m.contact_info || m.total_shifts || m.shift_rate) && (
+                                <View style={styles.memberMetaRow}>
+                                    {m.contact_info ? (
+                                        <View style={styles.memberMetaItem}>
+                                            <Ionicons name="call-outline" size={12} color={theme.textSecondary} />
+                                            <Text style={styles.memberMeta}> {m.contact_info}</Text>
+                                        </View>
+                                    ) : null}
+                                    {m.total_shifts ? (
+                                        <View style={styles.memberMetaItem}>
+                                            <Ionicons name="time-outline" size={12} color={theme.textSecondary} />
+                                            <Text style={styles.memberMeta}> Shifts: {m.total_shifts}</Text>
+                                        </View>
+                                    ) : null}
+                                    {m.shift_rate ? (
+                                        <View style={styles.memberMetaItem}>
+                                            <Ionicons name="cash-outline" size={12} color={theme.textSecondary} />
+                                            <Text style={styles.memberMeta}> Rate: {currency.symbol}{m.shift_rate}/shift</Text>
+                                        </View>
+                                    ) : null}
+                                </View>
+                            )}
+                        </TouchableOpacity>
+                        {m.contact_info ? (
+                            <TouchableOpacity 
+                                onPress={() => Linking.openURL(`tel:${m.contact_info}`)}
+                                style={{ padding: 8, backgroundColor: theme.primary + '20', borderRadius: 20, marginLeft: 10 }}
+                            >
+                                <Ionicons name="call" size={20} color={theme.primary} />
+                            </TouchableOpacity>
+                        ) : null}
+                    </View>
                 ))}
             </View>
 
@@ -472,12 +510,18 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 <Ionicons name="document-attach-outline" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
                 <Text style={styles.exportReportBtnText}>Generate & Export PDF Report</Text>
             </TouchableOpacity>
+
+            {/* Delete Project Button */}
+            <TouchableOpacity style={styles.deleteProjectBtn} onPress={handleDeleteProject}>
+                <Ionicons name="trash-outline" size={20} color={theme.danger} style={{ marginRight: 8 }} />
+                <Text style={styles.deleteProjectBtnText}>Delete Project</Text>
+            </TouchableOpacity>
             
             <View style={{ height: 60 }} />
 
             {/* Member Modal */}
             <Modal visible={memberModalVisible} transparent animationType="fade">
-                <View style={styles.modalBg}>
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalBg}>
                     <View style={styles.modalCard}>
                         <Text style={styles.modalTitle}>Add Team Member</Text>
                         <TextInput style={styles.input} placeholder="Name *" placeholderTextColor={theme.textSecondary} value={newMemberData.name} onChangeText={t => setNewMemberData({...newMemberData, name: t})} />
@@ -491,12 +535,12 @@ export default function ProjectDetailScreen({ route, navigation }) {
                             <TouchableOpacity onPress={handleAddMember}><Text style={styles.saveText}>Save Member</Text></TouchableOpacity>
                         </View>
                     </View>
-                </View>
+                </KeyboardAvoidingView>
             </Modal>
 
             {/* Payment Modal */}
             <Modal visible={paymentModalVisible} transparent animationType="fade">
-                <View style={styles.modalBg}>
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalBg}>
                     <View style={styles.modalCard}>
                         <Text style={styles.modalTitle}>Add Payment / Expense</Text>
                         
@@ -530,7 +574,7 @@ export default function ProjectDetailScreen({ route, navigation }) {
                             <TouchableOpacity onPress={handleAddPayment}><Text style={styles.saveText}>Save Payment</Text></TouchableOpacity>
                         </View>
                     </View>
-                </View>
+                </KeyboardAvoidingView>
             </Modal>
 
             {/* Export Modal */}
@@ -916,4 +960,20 @@ const getStyles = (theme) => StyleSheet.create({
     categoryPillBtnTextSelected: {
         color: '#FFFFFF',
     },
+    deleteProjectBtn: {
+        flexDirection: 'row',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 16,
+        borderRadius: 16,
+        marginTop: 12,
+        backgroundColor: theme.isDark ? 'rgba(255, 107, 107, 0.1)' : 'rgba(231, 76, 60, 0.1)',
+        borderWidth: 1,
+        borderColor: theme.danger,
+    },
+    deleteProjectBtnText: {
+        color: theme.danger,
+        fontSize: 16,
+        fontWeight: 'bold',
+    }
 });

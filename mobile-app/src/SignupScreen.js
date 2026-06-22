@@ -1,27 +1,58 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, Animated, Image, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, Animated, Image, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { signup, setCurrentUserToken } from './api';
+import { signup, sendOtp, setCurrentUserToken } from './api';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useThemeContext, lightTheme } from './ThemeContext';
 
 export default function SignupScreen({ navigation }) {
-    const [name, setName] = useState('');
+    const [firstName, setFirstName] = useState('');
+    const [lastName, setLastName] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [otp, setOtp] = useState('');
+    const [otpSent, setOtpSent] = useState(false);
     const theme = lightTheme; // Force light mode for signup screen
     const styles = getStyles(theme);
 
-    const handleSignup = async () => {
+    const handleSendOtp = async () => {
         try {
-            if (!name || !email || !password) {
-                Alert.alert('Error', 'Please fill all fields');
+            if (!email) {
+                Alert.alert('Error', 'Please enter your email first');
                 return;
             }
-            const result = await signup(name, email, password);
+            // Basic email format validation (fixes issue #14)
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(email.trim())) {
+                Alert.alert('Error', 'Please enter a valid email address');
+                return;
+            }
+            await sendOtp(email, 'signup');
+            setOtpSent(true);
+            Alert.alert('OTP Sent', 'Check your email for the OTP code.');
+        } catch (err) {
+            Alert.alert('Error', err.message);
+        }
+    };
+
+    const handleSignup = async () => {
+        try {
+            if (!firstName || !lastName || !email || !password || !otp) {
+                Alert.alert('Error', 'Please fill all fields including OTP');
+                return;
+            }
+            // Password strength validation (fixes issue #15)
+            if (password.length < 8) {
+                Alert.alert('Error', 'Password must be at least 8 characters');
+                return;
+            }
+            if (password.length > 128) {
+                Alert.alert('Error', 'Password must be at most 128 characters');
+                return;
+            }
+            const fullName = `${firstName.trim()} ${lastName.trim()}`;
+            const result = await signup(fullName, email, password, otp);
             if (result.token) {
-                setCurrentUserToken(result.token);
-                await AsyncStorage.setItem('userToken', result.token);
                 navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
             }
         } catch (err) {
@@ -35,52 +66,85 @@ export default function SignupScreen({ navigation }) {
             style={styles.container}
         >
             <KeyboardAvoidingView 
-                style={{ flex: 1, justifyContent: 'center' }}
+                style={{ flex: 1 }}
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             >
-                <Image 
-                    source={require('../assets/logo.png')} 
-                    style={styles.logo} 
-                    resizeMode="contain"
-                />
-                <View style={styles.card}>
-                    <Text style={styles.label}>Full Name</Text>
-                    <TextInput 
-                        style={styles.input} 
-                        value={name}
-                        onChangeText={setName}
-                        placeholderTextColor={theme.textSecondary}
+                <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                    <Image 
+                        source={require('../assets/logo.png')} 
+                        style={styles.logo} 
+                        resizeMode="contain"
                     />
+                    <View style={styles.card}>
+                        <Text style={styles.label}>Email</Text>
+                        <TextInput 
+                            style={styles.input} 
+                            value={email}
+                            onChangeText={setEmail}
+                            autoCapitalize="none"
+                            keyboardType="email-address"
+                            editable={!otpSent}
+                            placeholderTextColor={theme.textSecondary}
+                        />
 
-                    <Text style={styles.label}>Email</Text>
-                    <TextInput 
-                        style={styles.input} 
-                        value={email}
-                        onChangeText={setEmail}
-                        autoCapitalize="none"
-                        keyboardType="email-address"
-                        placeholderTextColor={theme.textSecondary}
-                    />
-                    
-                    <Text style={styles.label}>Password</Text>
-                    <TextInput 
-                        style={styles.input} 
-                        value={password}
-                        onChangeText={setPassword}
-                        secureTextEntry
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        placeholderTextColor={theme.textSecondary}
-                    />
-                    
-                    <TouchableOpacity style={styles.button} onPress={handleSignup}>
-                        <Text style={styles.buttonText}>Sign Up</Text>
-                    </TouchableOpacity>
+                        {!otpSent ? (
+                            <>
+                                <TouchableOpacity style={styles.button} onPress={handleSendOtp}>
+                                    <Text style={styles.buttonText}>Send OTP</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={styles.linkButton} onPress={() => navigation.goBack()}>
+                                    <Text style={styles.linkText}>Already have an account? Log In</Text>
+                                </TouchableOpacity>
+                            </>
+                        ) : (
+                            <>
+                                <Text style={styles.label}>OTP Code</Text>
+                                <TextInput 
+                                    style={styles.input} 
+                                    value={otp}
+                                    onChangeText={setOtp}
+                                    keyboardType="number-pad"
+                                    placeholderTextColor={theme.textSecondary}
+                                />
+                                
+                                <Text style={styles.label}>First Name</Text>
+                                <TextInput 
+                                    style={styles.input} 
+                                    value={firstName}
+                                    onChangeText={setFirstName}
+                                    placeholderTextColor={theme.textSecondary}
+                                />
 
-                    <TouchableOpacity style={styles.linkButton} onPress={() => navigation.goBack()}>
-                        <Text style={styles.linkText}>Already have an account? Log In</Text>
-                    </TouchableOpacity>
-                </View>
+                                <Text style={styles.label}>Last Name</Text>
+                                <TextInput 
+                                    style={styles.input} 
+                                    value={lastName}
+                                    onChangeText={setLastName}
+                                    placeholderTextColor={theme.textSecondary}
+                                />
+                                
+                                <Text style={styles.label}>Password</Text>
+                                <TextInput 
+                                    style={styles.input} 
+                                    value={password}
+                                    onChangeText={setPassword}
+                                    secureTextEntry
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                    placeholderTextColor={theme.textSecondary}
+                                />
+                                
+                                <TouchableOpacity style={styles.button} onPress={handleSignup}>
+                                    <Text style={styles.buttonText}>Register</Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity style={styles.linkButton} onPress={() => setOtpSent(false)}>
+                                    <Text style={styles.linkText}>Change Email</Text>
+                                </TouchableOpacity>
+                            </>
+                        )}
+                    </View>
+                </ScrollView>
             </KeyboardAvoidingView>
         </LinearGradient>
     );

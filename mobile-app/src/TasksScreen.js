@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, FlatList, Alert, Platform, LayoutAnimation, Animated, Modal } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, FlatList, Alert, Platform, LayoutAnimation, Animated, Modal, KeyboardAvoidingView } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { getTasks, addTask, deleteTask, updateTaskCompleted } from './api';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useThemeContext } from './ThemeContext';
+import { useLanguage } from './LanguageContext';
 
 export default function TasksScreen() {
     const [tasks, setTasks] = useState([]);
@@ -17,6 +18,7 @@ export default function TasksScreen() {
     
     const isFocused = useIsFocused();
     const { theme, isDarkMode } = useThemeContext();
+    const { t } = useLanguage();
     const styles = getStyles(theme);
 
     useEffect(() => {
@@ -132,8 +134,8 @@ export default function TasksScreen() {
     };
 
     return (
-        <View style={styles.container}>
-            <Text style={styles.header}>Important Tasks</Text>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.container}>
+            <Text style={styles.header}>{t("Tasks to do")}</Text>
             
             {/* Inline Task Creation Form */}
             <View style={styles.formContainer}>
@@ -141,7 +143,7 @@ export default function TasksScreen() {
                     style={styles.mainInput} 
                     value={desc} 
                     onChangeText={setDesc} 
-                    placeholder="What needs to be done?" 
+                    placeholder={t("What needs to be done?")} 
                     placeholderTextColor={theme.textSecondary}
                 />
                 <View style={styles.formRow}>
@@ -170,7 +172,7 @@ export default function TasksScreen() {
                 </View>
                 
                 <TouchableOpacity style={styles.addBtnFull} onPress={handleAddTask}>
-                    <Text style={styles.addBtnText}>Add Task</Text>
+                    <Text style={styles.addBtnText}>{t("Add Task")}</Text>
                 </TouchableOpacity>
 
                 {Platform.OS === 'ios' ? (
@@ -218,9 +220,9 @@ export default function TasksScreen() {
                 renderItem={renderTask}
                 contentContainerStyle={{ paddingBottom: 100 }}
                 showsVerticalScrollIndicator={false}
-                ListEmptyComponent={<Text style={styles.emptyText}>No important tasks yet. Add one above!</Text>}
+                ListEmptyComponent={<Text style={styles.emptyText}>{t("No tasks to do yet. Add one above!")}</Text>}
             />
-        </View>
+        </KeyboardAvoidingView>
     );
 }
 

@@ -1,3 +1,4 @@
+# pyrefly: ignore [missing-import]
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QCalendarWidget, QFrame, QTextEdit, QCheckBox, QPushButton
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtGui import QTextCharFormat, QColor, QFont

@@ -2,6 +2,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Alert } from 'react-native';
+import { log, error } from './logger';
 
 /**
  * Generates and exports a PDF from an HTML string using Expo print & sharing.
@@ -18,8 +19,8 @@ export const exportPdf = async (htmlString, filename, option) => {
             html: htmlString
         });
 
-        // Copy the temporary PDF to a permanent file with the proper name in the cache directory using legacy API
-        const customUri = `${FileSystem.cacheDirectory}${cleanFilename}.pdf`;
+        // Copy the temporary PDF to a permanent file with the proper name in the document directory
+        const customUri = `${FileSystem.documentDirectory}${cleanFilename}.pdf`;
         await FileSystem.copyAsync({
             from: uri,
             to: customUri
@@ -39,8 +40,12 @@ export const exportPdf = async (htmlString, filename, option) => {
             UTI: 'com.adobe.pdf'
         });
         
-    } catch (error) {
-        console.error("PDF Export Error:", error);
-        Alert.alert("PDF Export Failed", error.message || "An unexpected error occurred.");
+        // Securely delete the temporary files after sharing to prevent lingering sensitive data
+        await FileSystem.deleteAsync(uri, { idempotent: true });
+        await FileSystem.deleteAsync(customUri, { idempotent: true });
+        
+    } catch (err) {
+        error("PDF Export Error:", err);
+        Alert.alert("PDF Export Failed", err.message || "An unexpected error occurred.");
     }
 };
