@@ -1,3 +1,5 @@
+import { formatNumberWithLocale } from './CurrencyContext';
+
 const escapeHtml = (unsafe) => {
     if (!unsafe && unsafe !== 0) return '';
     return String(unsafe)
@@ -16,7 +18,7 @@ export const generateProjectReportHtml = (project, tasks, members, payments, cur
 
     const formattedPayments = (payments || []).map(p => {
         const amt = parseFloat(p.amount);
-        const displayAmt = isNaN(amt) ? '0' : amt.toLocaleString();
+        const displayAmt = formatNumberWithLocale(amt, currencySymbol);
         return `
             <tr>
                 <td>${escapeHtml(p.date || 'N/A')}</td>
@@ -39,7 +41,7 @@ export const generateProjectReportHtml = (project, tasks, members, payments, cur
 
     const formattedMembers = (members || []).map(m => {
         const paid = parseFloat(m.money_paid);
-        const displayPaid = isNaN(paid) ? '0' : paid.toLocaleString();
+        const displayPaid = formatNumberWithLocale(paid, currencySymbol);
         return `
             <div class="member-card">
                 <div class="member-name">${escapeHtml(m.name || 'Unknown')}</div>
@@ -232,15 +234,15 @@ export const generateProjectReportHtml = (project, tasks, members, payments, cur
         <div class="metric-bar">
             <div class="metric-card metric-budget">
                 <div style="font-size: 12px; text-transform: uppercase;">Total Budget</div>
-                <div class="metric-num">${currencySymbol}${budget.toLocaleString()}</div>
+                <div class="metric-num">${currencySymbol}${formatNumberWithLocale(budget, currencySymbol)}</div>
             </div>
             <div class="metric-card metric-spent">
                 <div style="font-size: 12px; text-transform: uppercase;">Amount Spent</div>
-                <div class="metric-num">${currencySymbol}${spent.toLocaleString()}</div>
+                <div class="metric-num">${currencySymbol}${formatNumberWithLocale(spent, currencySymbol)}</div>
             </div>
             <div class="metric-card metric-profit">
                 <div style="font-size: 12px; text-transform: uppercase;">Profit Remaining</div>
-                <div class="metric-num">${currencySymbol}${profit.toLocaleString()}</div>
+                <div class="metric-num">${currencySymbol}${formatNumberWithLocale(profit, currencySymbol)}</div>
             </div>
         </div>
 
@@ -288,7 +290,7 @@ export const generateWorkerReportHtml = (member, logs, currencySymbol = '$') => 
     
     const formattedLogs = (logs || []).map(l => {
         const amt = parseFloat(l.amount);
-        const displayAmt = isNaN(amt) ? '0' : amt.toLocaleString();
+        const displayAmt = formatNumberWithLocale(amt, currencySymbol);
         return `
             <tr>
                 <td>${escapeHtml(l.date || 'N/A')}</td>
@@ -472,15 +474,15 @@ export const generateWorkerReportHtml = (member, logs, currencySymbol = '$') => 
         <div class="metric-bar">
             <div class="metric-card metric-earned">
                 <div style="font-size: 12px; text-transform: uppercase;">Total Earned</div>
-                <div class="metric-num">${currencySymbol}${totalEarned.toLocaleString()}</div>
+                <div class="metric-num">${currencySymbol}${formatNumberWithLocale(totalEarned, currencySymbol)}</div>
             </div>
             <div class="metric-card metric-paid">
                 <div style="font-size: 12px; text-transform: uppercase;">Total Paid</div>
-                <div class="metric-num">${currencySymbol}${totalPaid.toLocaleString()}</div>
+                <div class="metric-num">${currencySymbol}${formatNumberWithLocale(totalPaid, currencySymbol)}</div>
             </div>
             <div class="metric-card metric-pending">
                 <div style="font-size: 12px; text-transform: uppercase;">Pending Balance</div>
-                <div class="metric-num">${currencySymbol}${pendingAmount.toLocaleString()}</div>
+                <div class="metric-num">${currencySymbol}${formatNumberWithLocale(pendingAmount, currencySymbol)}</div>
             </div>
         </div>
 

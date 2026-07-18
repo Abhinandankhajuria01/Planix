@@ -45,6 +45,7 @@ class MainWindow(QMainWindow):
         self.home_view.priority_overlay.refresh()
         self.home_view.calendar_view.highlight_dates()
         self.home_view.populate_projects()
+        self.home_view.estimation_view.load_saved_estimations()
         self.stacked_widget.setCurrentWidget(self.home_view)
 
     def show_signup(self):

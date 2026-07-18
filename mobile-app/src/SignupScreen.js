@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { signup, sendOtp, setCurrentUserToken } from './api';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useThemeContext, lightTheme } from './ThemeContext';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function SignupScreen({ navigation }) {
     const [firstName, setFirstName] = useState('');
@@ -12,10 +13,13 @@ export default function SignupScreen({ navigation }) {
     const [password, setPassword] = useState('');
     const [otp, setOtp] = useState('');
     const [otpSent, setOtpSent] = useState(false);
+    const [isLoading, setIsLoading] = useState(false);
+    const [agreedToTerms, setAgreedToTerms] = useState(false);
     const theme = lightTheme; // Force light mode for signup screen
     const styles = getStyles(theme);
 
     const handleSendOtp = async () => {
+        if (isLoading) return;
         try {
             if (!email) {
                 Alert.alert('Error', 'Please enter your email first');
@@ -27,16 +31,24 @@ export default function SignupScreen({ navigation }) {
                 Alert.alert('Error', 'Please enter a valid email address');
                 return;
             }
+            setIsLoading(true);
             await sendOtp(email, 'signup');
             setOtpSent(true);
             Alert.alert('OTP Sent', 'Check your email for the OTP code.');
         } catch (err) {
             Alert.alert('Error', err.message);
+        } finally {
+            setIsLoading(false);
         }
     };
 
     const handleSignup = async () => {
+        if (isLoading) return;
         try {
+            if (!agreedToTerms) {
+                Alert.alert('Error', 'You must agree to the Terms of Service and Privacy Policy to register.');
+                return;
+            }
             if (!firstName || !lastName || !email || !password || !otp) {
                 Alert.alert('Error', 'Please fill all fields including OTP');
                 return;
@@ -50,6 +62,7 @@ export default function SignupScreen({ navigation }) {
                 Alert.alert('Error', 'Password must be at most 128 characters');
                 return;
             }
+            setIsLoading(true);
             const fullName = `${firstName.trim()} ${lastName.trim()}`;
             const result = await signup(fullName, email, password, otp);
             if (result.token) {
@@ -57,6 +70,8 @@ export default function SignupScreen({ navigation }) {
             }
         } catch (err) {
             Alert.alert('Signup Failed', err.message);
+        } finally {
+            setIsLoading(false);
         }
     };
 
@@ -89,8 +104,12 @@ export default function SignupScreen({ navigation }) {
 
                         {!otpSent ? (
                             <>
-                                <TouchableOpacity style={styles.button} onPress={handleSendOtp}>
-                                    <Text style={styles.buttonText}>Send OTP</Text>
+                                <TouchableOpacity 
+                                    style={[styles.button, isLoading && { opacity: 0.6 }]} 
+                                    onPress={handleSendOtp}
+                                    disabled={isLoading}
+                                >
+                                    <Text style={styles.buttonText}>{isLoading ? 'Sending...' : 'Send OTP'}</Text>
                                 </TouchableOpacity>
                                 <TouchableOpacity style={styles.linkButton} onPress={() => navigation.goBack()}>
                                     <Text style={styles.linkText}>Already have an account? Log In</Text>
@@ -134,8 +153,32 @@ export default function SignupScreen({ navigation }) {
                                     placeholderTextColor={theme.textSecondary}
                                 />
                                 
-                                <TouchableOpacity style={styles.button} onPress={handleSignup}>
-                                    <Text style={styles.buttonText}>Register</Text>
+                                <TouchableOpacity 
+                                    style={styles.checkboxContainer} 
+                                    onPress={() => setAgreedToTerms(!agreedToTerms)}
+                                    activeOpacity={0.7}
+                                >
+                                    <View style={[styles.checkbox, agreedToTerms && styles.checkboxChecked]}>
+                                        {agreedToTerms && <Ionicons name="checkmark" size={16} color="#FFFFFF" />}
+                                    </View>
+                                    <Text style={styles.disclaimerText}>
+                                        I agree to the{' '}
+                                        <Text style={styles.disclaimerLink} onPress={() => navigation.navigate('TermsOfService')}>
+                                            Terms of Service
+                                        </Text>
+                                        {' '}and{' '}
+                                        <Text style={styles.disclaimerLink} onPress={() => navigation.navigate('PrivacyPolicy')}>
+                                            Privacy Policy
+                                        </Text>
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity 
+                                    style={[styles.button, isLoading && { opacity: 0.6 }]} 
+                                    onPress={handleSignup}
+                                    disabled={isLoading}
+                                >
+                                    <Text style={styles.buttonText}>{isLoading ? 'Registering...' : 'Register'}</Text>
                                 </TouchableOpacity>
 
                                 <TouchableOpacity style={styles.linkButton} onPress={() => setOtpSent(false)}>
@@ -209,5 +252,35 @@ const getStyles = (theme) => StyleSheet.create({
         color: theme.primary,
         fontSize: 14,
         fontWeight: '600',
+    },
+    disclaimerText: {
+        color: theme.textSecondary,
+        fontSize: 12,
+        lineHeight: 18,
+        flex: 1,
+    },
+    disclaimerLink: {
+        color: theme.primary,
+        fontWeight: 'bold',
+    },
+    checkboxContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 15,
+        marginBottom: 15,
+        paddingHorizontal: 5,
+    },
+    checkbox: {
+        width: 22,
+        height: 22,
+        borderRadius: 6,
+        borderWidth: 2,
+        borderColor: theme.primary,
+        marginRight: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    checkboxChecked: {
+        backgroundColor: theme.primary,
     }
 });

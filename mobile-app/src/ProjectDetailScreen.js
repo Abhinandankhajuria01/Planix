@@ -19,7 +19,8 @@ import {
     getProjectPhotos,
     addProjectPhoto,
     deleteProjectPhoto,
-    deleteProject
+    deleteProject,
+    getProjectAIInsights
 } from './api';
 import { generateProjectReportHtml } from './reportGenerator';
 import { exportPdf } from './pdfExporter';
@@ -39,9 +40,26 @@ export default function ProjectDetailScreen({ route, navigation }) {
     const [payments, setPayments] = useState([]);
     const [photos, setPhotos] = useState([]);
     const isFocused = useIsFocused();
-    const { currency } = useCurrency();
+    const { currency, formatAmount } = useCurrency();
     const { theme } = useThemeContext();
     const styles = getStyles(theme);
+    
+    const [aiInsights, setAiInsights] = useState(null);
+    const [loadingAi, setLoadingAi] = useState(false);
+    const [aiError, setAiError] = useState(null);
+
+    const handleFetchAiInsights = async () => {
+        setLoadingAi(true);
+        setAiError(null);
+        try {
+            const data = await getProjectAIInsights(currentProject.id);
+            setAiInsights(data);
+        } catch (err) {
+            setAiError(err.message || 'Failed to load AI Builder Insights');
+        } finally {
+            setLoadingAi(false);
+        }
+    };
     
     // UI State for modals
     const [memberModalVisible, setMemberModalVisible] = useState(false);
@@ -334,6 +352,101 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 </View>
             </View>
 
+            {/* AI Builder Insights Card */}
+            <View style={[styles.profitCard, { borderColor: theme.primary, borderWidth: 1.5, backgroundColor: theme.primary + '0A', marginBottom: 20 }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Ionicons name="sparkles" size={20} color={theme.primary} style={{ marginRight: 8 }} />
+                        <Text style={[styles.cardHeader, { marginBottom: 0, color: theme.primary }]}>AI Builder Insights</Text>
+                    </View>
+                    <TouchableOpacity 
+                        style={{ backgroundColor: theme.primary, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16 }}
+                        onPress={handleFetchAiInsights}
+                        disabled={loadingAi}
+                    >
+                        <Text style={{ color: '#fff', fontSize: 12, fontWeight: 'bold' }}>
+                            {loadingAi ? 'Analyzing...' : aiInsights ? 'Refresh AI' : '✨ Analyze Health'}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+
+                {!aiInsights && !loadingAi && !aiError && (
+                    <Text style={{ color: theme.textSecondary, fontSize: 13, lineHeight: 18 }}>
+                        Get instant AI recommendations, cost audit, schedule health check, and insider tips tailored for builders in {currentProject.location || 'this region'}.
+                    </Text>
+                )}
+
+                {loadingAi && (
+                    <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+                        <Text style={{ color: theme.primary, fontWeight: '600', marginBottom: 4 }}>Consulting Google Gemini AI...</Text>
+                        <Text style={{ color: theme.textSecondary, fontSize: 12 }}>Evaluating live budget, tasks, and regional rates</Text>
+                    </View>
+                )}
+
+                {aiError && (
+                    <Text style={{ color: theme.danger, fontSize: 13, marginTop: 8 }}>⚠️ {aiError}</Text>
+                )}
+
+                {aiInsights && !loadingAi && (
+                    <View style={{ marginTop: 8 }}>
+                        {/* Health Score Row */}
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: theme.card, padding: 12, borderRadius: 10, marginBottom: 12 }}>
+                            <View>
+                                <Text style={{ fontSize: 12, color: theme.textSecondary }}>Overall Project Health</Text>
+                                <Text style={{ fontSize: 16, fontWeight: 'bold', color: theme.text, marginTop: 2 }}>{aiInsights.status_summary}</Text>
+                            </View>
+                            <View style={{ alignItems: 'flex-end' }}>
+                                <Text style={{ fontSize: 22, fontWeight: '800', color: aiInsights.health_score >= 75 ? theme.success : aiInsights.health_score >= 50 ? theme.warning : theme.danger }}>
+                                    {aiInsights.health_score}/100
+                                </Text>
+                            </View>
+                        </View>
+
+                        {/* Financial Analysis */}
+                        {aiInsights.financial_analysis && (
+                            <View style={{ marginBottom: 12 }}>
+                                <Text style={{ fontSize: 13, fontWeight: 'bold', color: theme.text, marginBottom: 4 }}>💰 Cost & Budget Audit ({aiInsights.financial_analysis.status})</Text>
+                                <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>{aiInsights.financial_analysis.commentary}</Text>
+                                {aiInsights.financial_analysis.projected_final_cost && (
+                                    <Text style={{ fontSize: 12, color: theme.primary, fontWeight: '600', marginTop: 4 }}>Projected Final Cost: {aiInsights.financial_analysis.projected_final_cost}</Text>
+                                )}
+                            </View>
+                        )}
+
+                        {/* Schedule Analysis */}
+                        {aiInsights.schedule_analysis && (
+                            <View style={{ marginBottom: 12 }}>
+                                <Text style={{ fontSize: 13, fontWeight: 'bold', color: theme.text, marginBottom: 4 }}>⏱ Schedule Audit ({aiInsights.schedule_analysis.status} - {aiInsights.schedule_analysis.completion_percentage}% done)</Text>
+                                <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>{aiInsights.schedule_analysis.commentary}</Text>
+                            </View>
+                        )}
+
+                        {/* Insider Tips */}
+                        {aiInsights.insider_tips && aiInsights.insider_tips.length > 0 && (
+                            <View style={{ marginTop: 4 }}>
+                                <Text style={{ fontSize: 13, fontWeight: 'bold', color: theme.primary, marginBottom: 8 }}>💡 Builder Insider Recommendations</Text>
+                                {aiInsights.insider_tips.map((tip, idx) => (
+                                    <View key={idx} style={{ backgroundColor: theme.card, padding: 10, borderRadius: 8, marginBottom: 8, borderLeftWidth: 3, borderLeftColor: theme.primary }}>
+                                        <Text style={{ fontSize: 12, fontWeight: 'bold', color: theme.text }}>[{tip.category}] {tip.title}</Text>
+                                        <Text style={{ fontSize: 11, color: theme.textSecondary, marginTop: 2, lineHeight: 16 }}>{tip.tip}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                        )}
+
+                        {/* Action Items */}
+                        {aiInsights.action_items && aiInsights.action_items.length > 0 && (
+                            <View style={{ marginTop: 6, backgroundColor: theme.danger + '10', padding: 10, borderRadius: 8 }}>
+                                <Text style={{ fontSize: 12, fontWeight: 'bold', color: theme.danger, marginBottom: 4 }}>⚠️ Immediate Action Required:</Text>
+                                {aiInsights.action_items.map((item, idx) => (
+                                    <Text key={idx} style={{ fontSize: 11, color: theme.text, marginBottom: 2 }}>• {item}</Text>
+                                ))}
+                            </View>
+                        )}
+                    </View>
+                )}
+            </View>
+
             {/* Finance Tracker card */}
             <View style={styles.profitCard}>
                 <Text style={styles.cardHeader}>Finance Tracker</Text>
@@ -341,16 +454,16 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 <View style={styles.mainMetrics}>
                     <View style={styles.metricItemBox}>
                         <Text style={styles.metricLabelText}>Budget</Text>
-                        <Text style={[styles.metricValText, { color: theme.primary }]}>{currency.symbol}{budget.toLocaleString()}</Text>
+                        <Text style={[styles.metricValText, { color: theme.primary }]}>{formatAmount(budget)}</Text>
                     </View>
                     <View style={styles.metricItemBox}>
                         <Text style={styles.metricLabelText}>Spent</Text>
-                        <Text style={[styles.metricValText, { color: theme.warning }]}>{currency.symbol}{spent.toLocaleString()}</Text>
+                        <Text style={[styles.metricValText, { color: theme.warning }]}>{formatAmount(spent)}</Text>
                     </View>
                     <View style={styles.metricItemBox}>
                         <Text style={styles.metricLabelText}>Profit Left</Text>
                         <Text style={[styles.metricValText, { color: profit >= 0 ? theme.success : theme.danger }]}>
-                            {currency.symbol}{profit.toLocaleString()}
+                            {formatAmount(profit)}
                         </Text>
                     </View>
                 </View>
@@ -361,15 +474,15 @@ export default function ProjectDetailScreen({ route, navigation }) {
                 <View style={styles.breakdownGrid}>
                     <View style={styles.breakdownItem}>
                         <Text style={styles.breakdownLabel}>Material Cost</Text>
-                        <Text style={styles.breakdownVal}>{currency.symbol}{parseFloat(currentProject.material_cost || 0).toLocaleString()}</Text>
+                        <Text style={styles.breakdownVal}>{formatAmount(currentProject.material_cost || 0)}</Text>
                     </View>
                     <View style={styles.breakdownItem}>
                         <Text style={styles.breakdownLabel}>Labour Cost</Text>
-                        <Text style={styles.breakdownVal}>{currency.symbol}{parseFloat(currentProject.labour_cost || 0).toLocaleString()}</Text>
+                        <Text style={styles.breakdownVal}>{formatAmount(currentProject.labour_cost || 0)}</Text>
                     </View>
                     <View style={styles.breakdownItem}>
                         <Text style={styles.breakdownLabel}>Other Expenses</Text>
-                        <Text style={styles.breakdownVal}>{currency.symbol}{parseFloat(currentProject.other_expenses || 0).toLocaleString()}</Text>
+                        <Text style={styles.breakdownVal}>{formatAmount(currentProject.other_expenses || 0)}</Text>
                     </View>
                 </View>
             </View>
@@ -391,7 +504,7 @@ export default function ProjectDetailScreen({ route, navigation }) {
                             <Text style={styles.paymentMeta}>{p.date} • <Text style={styles.categoryPill}>{p.category}</Text></Text>
                         </View>
                         <View style={styles.paymentRight}>
-                            <Text style={styles.paymentAmount}>{currency.symbol}{parseFloat(p.amount).toLocaleString()}</Text>
+                            <Text style={styles.paymentAmount}>{formatAmount(p.amount)}</Text>
                             <TouchableOpacity onPress={() => handleDeletePayment(p.id)} style={styles.deleteBtn}>
                                 <Ionicons name="trash-outline" size={16} color={theme.danger} />
                             </TouchableOpacity>
@@ -431,7 +544,7 @@ export default function ProjectDetailScreen({ route, navigation }) {
                                     {m.shift_rate ? (
                                         <View style={styles.memberMetaItem}>
                                             <Ionicons name="cash-outline" size={12} color={theme.textSecondary} />
-                                            <Text style={styles.memberMeta}> Rate: {currency.symbol}{m.shift_rate}/shift</Text>
+                                            <Text style={styles.memberMeta}> Rate: {formatAmount(m.shift_rate)}/shift</Text>
                                         </View>
                                     ) : null}
                                 </View>

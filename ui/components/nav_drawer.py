@@ -39,6 +39,7 @@ class NavDrawer(QWidget):
         nav_items = [
             ("All Projects", "📁"),
             ("New Project", "➕"),
+            ("AI Estimation", "📐"),
             ("Tasks", "✓"),
             ("Calendar", "📅"),
             ("Notifications", "🔔")

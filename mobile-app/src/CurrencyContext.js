@@ -4,7 +4,63 @@ import { error } from './logger';
 
 const CurrencyContext = createContext();
 
-export const CURRENCIES = [
+export const getLocaleForCurrency = (code) => {
+    const localeMap = {
+        INR: 'en-IN',
+        PKR: 'en-IN',
+        BDT: 'en-IN',
+        LKR: 'en-IN',
+        NPR: 'en-IN',
+        USD: 'en-US',
+        EUR: 'de-DE',
+        GBP: 'en-GB',
+        AUD: 'en-AU',
+        CAD: 'en-CA',
+        JPY: 'ja-JP',
+        CNY: 'zh-CN',
+        CHF: 'de-CH',
+        RUB: 'ru-RU',
+        BRL: 'pt-BR',
+        ZAR: 'en-ZA',
+        MXN: 'es-MX',
+        SGD: 'en-SG',
+        HKD: 'en-HK',
+        NZD: 'en-NZ',
+        SEK: 'sv-SE',
+        NOK: 'nb-NO',
+        DKK: 'da-DK',
+        TRY: 'tr-TR',
+        KRW: 'ko-KR',
+        IDR: 'id-ID',
+        MYR: 'ms-MY',
+        PHP: 'en-PH',
+        THB: 'th-TH',
+        VND: 'vi-VN',
+        PLN: 'pl-PL',
+        HUF: 'hu-HU',
+        CZK: 'cs-CZ',
+        ILS: 'he-IL',
+        CLP: 'es-CL',
+        COP: 'es-CO',
+        ARS: 'es-AR',
+        PEN: 'es-PE',
+        SAR: 'ar-SA',
+        AED: 'ar-AE',
+        QAR: 'ar-QA',
+        KWD: 'ar-KW',
+        EGP: 'ar-EG',
+        NGN: 'en-NG',
+        KES: 'en-KE',
+        GHS: 'en-GH',
+        MAD: 'ar-MA',
+        DZD: 'ar-DZ',
+        TWD: 'zh-TW',
+        RON: 'ro-RO'
+    };
+    return localeMap[code] || 'en-US';
+};
+
+const RAW_CURRENCIES = [
     { code: 'USD', symbol: '$', name: 'US Dollar' },
     { code: 'EUR', symbol: '€', name: 'Euro' },
     { code: 'GBP', symbol: '£', name: 'British Pound' },
@@ -57,6 +113,45 @@ export const CURRENCIES = [
     { code: 'RON', symbol: 'lei', name: 'Romanian Leu' }
 ];
 
+export const CURRENCIES = RAW_CURRENCIES.map(c => ({ ...c, locale: getLocaleForCurrency(c.code) }));
+
+export const formatNumberWithLocale = (num, currencyOrCodeOrSymbol = 'USD') => {
+    if (num === undefined || num === null || num === '') return '0';
+    let n = typeof num === 'string' ? parseFloat(num.replace(/,/g, '')) : Number(num);
+    if (isNaN(n)) return '0';
+    
+    let locale = 'en-US';
+    if (typeof currencyOrCodeOrSymbol === 'object' && currencyOrCodeOrSymbol !== null) {
+        locale = currencyOrCodeOrSymbol.locale || getLocaleForCurrency(currencyOrCodeOrSymbol.code);
+    } else if (typeof currencyOrCodeOrSymbol === 'string') {
+        if (currencyOrCodeOrSymbol.includes('-')) {
+            locale = currencyOrCodeOrSymbol;
+        } else if (currencyOrCodeOrSymbol === '₹' || currencyOrCodeOrSymbol === 'INR' || currencyOrCodeOrSymbol === 'Rs' || currencyOrCodeOrSymbol === 'रू') {
+            locale = 'en-IN';
+        } else if (currencyOrCodeOrSymbol.length === 3) {
+            locale = getLocaleForCurrency(currencyOrCodeOrSymbol);
+        } else {
+            const found = CURRENCIES.find(c => c.symbol === currencyOrCodeOrSymbol);
+            if (found) locale = getLocaleForCurrency(found.code);
+        }
+    }
+
+    try {
+        return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n);
+    } catch (e) {
+        try {
+            return n.toLocaleString(locale, { maximumFractionDigits: 2 });
+        } catch (err) {
+            return n.toString();
+        }
+    }
+};
+
+export const formatCurrencyAmount = (num, currency) => {
+    const sym = currency?.symbol || '$';
+    return `${sym}${formatNumberWithLocale(num, currency)}`;
+};
+
 export const CurrencyProvider = ({ children }) => {
     const [currency, setCurrency] = useState(CURRENCIES[0]);
 
@@ -87,8 +182,11 @@ export const CurrencyProvider = ({ children }) => {
         }
     };
 
+    const formatAmount = (num) => formatCurrencyAmount(num, currency);
+    const formatNumber = (num) => formatNumberWithLocale(num, currency);
+
     return (
-        <CurrencyContext.Provider value={{ currency, changeCurrency }}>
+        <CurrencyContext.Provider value={{ currency, changeCurrency, formatAmount, formatNumber }}>
             {children}
         </CurrencyContext.Provider>
     );

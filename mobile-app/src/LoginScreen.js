@@ -8,10 +8,22 @@ import { useThemeContext, lightTheme } from './ThemeContext';
 export default function LoginScreen({ navigation }) {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
     const theme = lightTheme; // Force light mode for login screen
     const styles = getStyles(theme);
 
     const handleLogin = async () => {
+        if (isLoading) return; // Prevent double submission
+        if (!email.trim() || !password) {
+            Alert.alert('Error', 'Please enter email and password');
+            return;
+        }
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(email.trim())) {
+            Alert.alert('Error', 'Please enter a valid email address');
+            return;
+        }
+        setIsLoading(true);
         try {
             const result = await login(email, password);
             if (result.token) {
@@ -19,6 +31,8 @@ export default function LoginScreen({ navigation }) {
             }
         } catch (err) {
             Alert.alert('Login Failed', err.message);
+        } finally {
+            setIsLoading(false);
         }
     };
 
@@ -63,8 +77,12 @@ export default function LoginScreen({ navigation }) {
                         placeholderTextColor={theme.textSecondary}
                     />
                     
-                    <TouchableOpacity style={styles.button} onPress={handleLogin}>
-                        <Text style={styles.buttonText}>Log In</Text>
+                    <TouchableOpacity 
+                        style={[styles.button, isLoading && { opacity: 0.6 }]} 
+                        onPress={handleLogin}
+                        disabled={isLoading}
+                    >
+                        <Text style={styles.buttonText}>{isLoading ? 'Logging in...' : 'Log In'}</Text>
                     </TouchableOpacity>
 
                     <View style={styles.linksContainer}>

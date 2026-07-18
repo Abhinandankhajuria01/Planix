@@ -15,7 +15,7 @@ export default function HomeScreen({ navigation }) {
     const [currentTime, setCurrentTime] = useState(new Date());
     
     const isFocused = useIsFocused();
-    const { currency } = useCurrency();
+    const { currency, formatAmount } = useCurrency();
     const { theme } = useThemeContext();
     const { language, t } = useLanguage();
     const styles = getStyles(theme);
@@ -112,8 +112,8 @@ export default function HomeScreen({ navigation }) {
                 {/* Progress / Budget */}
                 <View style={styles.progressSection}>
                     <View style={styles.progressHeader}>
-                        <Text style={styles.metaLabel}>Budget: {currency.symbol}{budget.toLocaleString()}</Text>
-                        <Text style={styles.metaLabel}>Spent: {currency.symbol}{spent.toLocaleString()}</Text>
+                        <Text style={styles.metaLabel}>Budget: {formatAmount(budget)}</Text>
+                        <Text style={styles.metaLabel}>Spent: {formatAmount(spent)}</Text>
                     </View>
                     <View style={styles.progressContainer}>
                         <View style={[styles.progressBar, { width: `${progressPercentage}%`, backgroundColor: progressPercentage > 90 ? theme.danger : progressPercentage > 75 ? theme.warning : theme.primary }]} />

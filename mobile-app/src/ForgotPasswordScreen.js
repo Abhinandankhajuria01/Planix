@@ -18,6 +18,11 @@ export default function ForgotPasswordScreen({ navigation }) {
                 Alert.alert('Error', 'Please enter your email first');
                 return;
             }
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(email.trim())) {
+                Alert.alert('Error', 'Please enter a valid email address');
+                return;
+            }
             await sendOtp(email, 'reset');
             setOtpSent(true);
             Alert.alert('OTP Sent', 'Check your email for the OTP code.');
@@ -30,6 +35,14 @@ export default function ForgotPasswordScreen({ navigation }) {
         try {
             if (!email || !otp || !newPassword) {
                 Alert.alert('Error', 'Please fill all fields');
+                return;
+            }
+            if (newPassword.length < 8) {
+                Alert.alert('Error', 'Password must be at least 8 characters');
+                return;
+            }
+            if (newPassword.length > 128) {
+                Alert.alert('Error', 'Password must be at most 128 characters');
                 return;
             }
             await resetPassword(email, otp, newPassword);

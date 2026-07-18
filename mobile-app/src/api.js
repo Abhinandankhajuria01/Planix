@@ -38,7 +38,7 @@ function authHeader() {
     return { 'Authorization': `Bearer ${currentUserToken}` };
 }
 
-// --- AUTHENTICATION ---
+// Authentication requests
 
 export const login = async (email, password) => {
     const cleanEmail = email.trim().toLowerCase();
@@ -127,11 +127,20 @@ export const updatePassword = async (oldPassword, newPassword) => {
     return result;
 };
 
-// --- OFFLINE HELPER ---
+// Offline caching helper
+
+const REQUEST_TIMEOUT_MS = 15000; // 15 second timeout
+
+const fetchWithTimeout = (url, options, timeoutMs = REQUEST_TIMEOUT_MS) => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    return fetch(url, { ...options, signal: controller.signal })
+        .finally(() => clearTimeout(timeoutId));
+};
 
 const fetchWithCache = async (url, options, cacheKey) => {
     try {
-        const response = await fetch(url, options);
+        const response = await fetchWithTimeout(url, options);
         if (response.status === 401) {
             currentUserToken = null;
             await SecureStore.deleteItemAsync('userToken');
@@ -144,8 +153,8 @@ const fetchWithCache = async (url, options, cacheKey) => {
         }
         return { response, result };
     } catch (error) {
-        // Only serve from cache on genuine network errors (TypeError)
-        if (!(error instanceof TypeError)) throw error;
+        // Only serve from cache on genuine network errors (TypeError) or abort
+        if (!(error instanceof TypeError) && error.name !== 'AbortError') throw error;
         const cached = await AsyncStorage.getItem(cacheKey);
         if (cached) {
             log(`[Offline] Serving ${cacheKey} from cache`);
@@ -167,7 +176,7 @@ const handleOfflineMutation = async (endpoint, method, bodyObj, optimisticAction
     }
 };
 
-// --- PROJECTS API ---
+// Project requests
 
 export const getProjects = async () => {
     const { response, result } = await fetchWithCache(`${API_URL}/projects`, {
@@ -288,7 +297,17 @@ export const deleteProject = async (id) => {
     }
 };
 
-// --- TASKS API ---
+export const getProjectAIInsights = async (id) => {
+    const response = await fetch(`${API_URL}/projects/${id}/ai-insights`, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json', ...authHeader() }
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || 'Failed to generate AI insights');
+    return result;
+};
+
+// Task requests
 
 export const getTasks = async () => {
     const { response, result } = await fetchWithCache(`${API_URL}/tasks`, {
@@ -411,7 +430,7 @@ export const deleteTask = async (id) => {
     }
 };
 
-// --- PROJECT MEMBERS API ---
+// Project member requests
 
 export const getProjectMembers = async (projectId) => {
     const { response, result } = await fetchWithCache(`${API_URL}/project_members/${projectId}`, {
@@ -422,6 +441,17 @@ export const getProjectMembers = async (projectId) => {
     if (!response.ok) throw new Error(result.detail || 'Failed to fetch project members');
     return result;
 };
+
+export const getAllMembers = async () => {
+    const { response, result } = await fetchWithCache(`${API_URL}/all_members`, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json', ...authHeader() }
+    }, `@cache_all_members`);
+
+    if (!response.ok) throw new Error(result.detail || 'Failed to fetch all members');
+    return result;
+};
+
 
 export const addProjectMember = async (projectId, memberData) => {
     const newId = generateUUID();
@@ -499,7 +529,7 @@ export const deleteProjectMember = async (id) => {
     }
 };
 
-// --- PROJECT PAYMENTS ---
+// Project payment requests
 
 export const getProjectPayments = async (projectId) => {
     const { response, result } = await fetchWithCache(`${API_URL}/projects/${projectId}/payments`, {
@@ -562,7 +592,7 @@ export const deleteProjectPayment = async (paymentId) => {
     }
 };
 
-// --- MEMBER LOGS ---
+// Member log requests
 
 export const getMemberLogs = async (memberId) => {
     const { response, result } = await fetchWithCache(`${API_URL}/members/${memberId}/logs`, {
@@ -625,7 +655,7 @@ export const deleteMemberLog = async (logId) => {
     }
 };
 
-// --- SITE PHOTOS ---
+// Site photo requests
 
 export const getProjectPhotos = async (projectId) => {
     const { response, result } = await fetchWithCache(`${API_URL}/projects/${projectId}/photos`, {
@@ -686,3 +716,94 @@ export const deleteProjectPhoto = async (photoId) => {
         return { success: true };
     }
 };
+
+
+// AI estimation requests
+
+export const generateEstimation = async (estimationData) => {
+    const response = await fetch(`${API_URL}/estimations/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeader() },
+        body: JSON.stringify(estimationData)
+    });
+    const result = await response.json();
+    if (!response.ok) {
+        throw new Error(result.detail || 'Failed to generate AI estimate');
+    }
+    return result;
+};
+
+export const getEstimations = async () => {
+    const { response, result } = await fetchWithCache(`${API_URL}/estimations`, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json', ...authHeader() }
+    }, '@cache_estimations');
+
+    if (!response.ok) {
+        throw new Error(result.detail || 'Failed to fetch estimations');
+    }
+    return result;
+};
+
+export const saveEstimation = async (estimationData) => {
+    const newId = estimationData.id || generateUUID();
+    const bodyObj = {
+        id: newId,
+        project_type: estimationData.project_type,
+        plot_size: Number(estimationData.plot_size),
+        built_up_area: Number(estimationData.built_up_area),
+        number_of_floors: Number(estimationData.number_of_floors),
+        location: estimationData.location,
+        material_preference: estimationData.material_preference,
+        additional_notes: estimationData.additional_notes || "",
+        estimation_json: typeof estimationData.estimation_json === 'string'
+            ? estimationData.estimation_json
+            : JSON.stringify(estimationData.estimation_json),
+        created_at: estimationData.created_at || new Date().toISOString()
+    };
+
+    try {
+        const response = await fetch(`${API_URL}/estimations`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeader() },
+            body: JSON.stringify(bodyObj)
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Failed to save estimation');
+        return { success: true, id: newId };
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        await handleOfflineMutation(`/estimations`, 'POST', bodyObj, async () => {
+            const cached = await AsyncStorage.getItem('@cache_estimations');
+            if (cached) {
+                const list = JSON.parse(cached);
+                list.unshift(bodyObj);
+                await AsyncStorage.setItem('@cache_estimations', JSON.stringify(list));
+            }
+        });
+        return { success: true, id: newId };
+    }
+};
+
+export const deleteEstimation = async (estId) => {
+    try {
+        const response = await fetch(`${API_URL}/estimations/${estId}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json', ...authHeader() }
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Failed to delete estimation');
+        return { success: true };
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        await handleOfflineMutation(`/estimations/${estId}`, 'DELETE', null, async () => {
+            const cached = await AsyncStorage.getItem('@cache_estimations');
+            if (cached) {
+                const list = JSON.parse(cached).filter(e => e.id !== estId);
+                await AsyncStorage.setItem('@cache_estimations', JSON.stringify(list));
+            }
+        });
+        return { success: true };
+    }
+};
+

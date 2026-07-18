@@ -16,6 +16,8 @@ Sentry.init({
   dsn: process.env.EXPO_PUBLIC_SENTRY_DSN || '',
   enableInExpoDevelopment: true,
   debug: __DEV__, // Only show Sentry debug logs during development
+  tracesSampleRate: 1.0,
+  enableUserInteractionTracing: true,
 });
 
 // Import Screens
@@ -34,6 +36,12 @@ import TasksScreen from './src/TasksScreen';
 import ProjectDetailScreen from './src/ProjectDetailScreen';
 import ProjectFormScreen from './src/ProjectFormScreen';
 import MemberProfileScreen from './src/MemberProfileScreen';
+import PrivacyPolicyScreen from './src/PrivacyPolicyScreen';
+import TermsOfServiceScreen from './src/TermsOfServiceScreen';
+import EstimationsScreen from './src/EstimationsScreen';
+import NewEstimationScreen from './src/NewEstimationScreen';
+import EstimationResultScreen from './src/EstimationResultScreen';
+import TeamScreen from './src/TeamScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -64,6 +72,8 @@ function CustomTabBar({ state, descriptors, navigation }) {
         let iconName;
         if (route.name === 'Projects') iconName = 'folder-outline';
         if (route.name === 'Tasks') iconName = 'checkmark-done-outline';
+        if (route.name === 'Team') iconName = 'people-outline';
+        if (route.name === 'Estimations') iconName = 'calculator-outline';
         if (route.name === 'Settings') iconName = 'settings-outline';
 
         return (
@@ -102,6 +112,8 @@ function MainTabs() {
     >
       <Tab.Screen name="Projects" component={HomeScreen} />
       <Tab.Screen name="Tasks" component={TasksScreen} />
+      <Tab.Screen name="Team" component={TeamScreen} />
+      <Tab.Screen name="Estimations" component={EstimationsScreen} />
       <Tab.Screen name="Settings" component={SettingsScreen} />
     </Tab.Navigator>
   );
@@ -142,7 +154,10 @@ function AppContent() {
           }
         }
 
-        const response = await fetch(`${API_URL}/version`);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+        const response = await fetch(`${API_URL}/version`, { signal: controller.signal });
+        clearTimeout(timeoutId);
         if (response.ok) {
           const data = await response.json();
           const currentParts = appJson.expo.version.split('.').map(Number);
@@ -267,6 +282,26 @@ function AppContent() {
           name="MemberProfile"
           component={MemberProfileScreen}
           options={({ route }) => ({ title: route.params?.member?.name || 'Member Profile' })}
+        />
+        <Stack.Screen
+          name="PrivacyPolicy"
+          component={PrivacyPolicyScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="TermsOfService"
+          component={TermsOfServiceScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="NewEstimation"
+          component={NewEstimationScreen}
+          options={{ title: 'New Estimation', headerStyle: { backgroundColor: theme.background }, headerTintColor: theme.text }}
+        />
+        <Stack.Screen
+          name="EstimationResult"
+          component={EstimationResultScreen}
+          options={{ title: 'AI Estimate Details', headerStyle: { backgroundColor: theme.background }, headerTintColor: theme.text }}
         />
       </Stack.Navigator>
     </NavigationContainer>

@@ -207,6 +207,34 @@ export default function SettingsScreen({ navigation }) {
                 </View>
             </View>
 
+            {/* Legal Section */}
+            <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Legal</Text>
+                <View style={styles.card}>
+                    <TouchableOpacity 
+                        style={styles.row}
+                        onPress={() => navigation.navigate('PrivacyPolicy')}
+                    >
+                        <View style={styles.rowLeft}>
+                            <Ionicons name="shield-checkmark-outline" size={20} color={theme.text} style={styles.icon} />
+                            <Text style={styles.rowText}>Privacy Policy</Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={24} color={theme.textSecondary} />
+                    </TouchableOpacity>
+                    <View style={styles.divider} />
+                    <TouchableOpacity 
+                        style={styles.row}
+                        onPress={() => navigation.navigate('TermsOfService')}
+                    >
+                        <View style={styles.rowLeft}>
+                            <Ionicons name="document-text-outline" size={20} color={theme.text} style={styles.icon} />
+                            <Text style={styles.rowText}>Terms of Service</Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={24} color={theme.textSecondary} />
+                    </TouchableOpacity>
+                </View>
+            </View>
+
             {/* Account Actions */}
             <View style={styles.section}>
                 <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>

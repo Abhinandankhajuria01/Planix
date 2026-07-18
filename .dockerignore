@@ -1,0 +1,37 @@
+# Ignore version control, IDE, and OS files
+.git
+.gitignore
+.idea
+.vscode
+.DS_Store
+Thumbs.db
+
+# Ignore Python virtual environment and caches
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+
+# Ignore the mobile app (not needed in backend container)
+mobile-app
+
+# Ignore local databases and environment secrets
+data.db
+data.db-journal
+data.db-shm
+data.db-wal
+.env
+.env.local
+.env.*.local
+
+# Ignore UI desktop app (not needed in backend container)
+ui
+styles
+main.py
+
+# Ignore test files
+test_*.py
+
+# Ignore documentation and config
+*.md
+settings.json

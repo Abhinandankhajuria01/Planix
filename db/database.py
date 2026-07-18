@@ -2,7 +2,10 @@ import os
 import hmac
 import hashlib
 import sqlite3
+import logging
 from datetime import datetime
+
+logger = logging.getLogger(__name__)
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
@@ -167,6 +170,24 @@ def init_db():
             except sqlite3.OperationalError:
                 pass
 
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS project_estimations (
+                    id TEXT PRIMARY KEY,
+                    user_email TEXT NOT NULL,
+                    project_type TEXT NOT NULL,
+                    plot_size TEXT NOT NULL,
+                    built_up_area TEXT NOT NULL,
+                    number_of_floors TEXT NOT NULL,
+                    location TEXT NOT NULL,
+                    material_preference TEXT NOT NULL,
+                    additional_notes TEXT,
+                    estimation_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(user_email) REFERENCES users(email)
+                )
+            ''')
+
+
         else:
             # PostgreSQL schema creation
             cursor.execute('''
@@ -293,12 +314,30 @@ def init_db():
             except Exception:
                 conn.rollback()
 
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS project_estimations (
+                    id TEXT PRIMARY KEY,
+                    user_email TEXT NOT NULL,
+                    project_type TEXT NOT NULL,
+                    plot_size TEXT NOT NULL,
+                    built_up_area TEXT NOT NULL,
+                    number_of_floors TEXT NOT NULL,
+                    location TEXT NOT NULL,
+                    material_preference TEXT NOT NULL,
+                    additional_notes TEXT,
+                    estimation_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(user_email) REFERENCES users(email) ON DELETE CASCADE
+                )
+            ''')
+
+
         conn.commit()
     finally:
         conn.close()
 
 
-# --- AUTHENTICATION API ---
+# Authentication methods
 
 def hash_password(password, salt=None):
     if salt is None:
@@ -329,7 +368,8 @@ def create_user(email, name, password):
             err_msg = str(e)
             if "unique" in err_msg.lower() or "duplicate" in err_msg.lower():
                 return False, "Email already exists."
-            return False, f"Signup error: {err_msg}"
+            logger.error("Signup error: %s", err_msg)
+            return False, "Signup failed. Please try again."
     finally:
         conn.close()
 
@@ -519,7 +559,7 @@ def reset_user_password(email, new_password):
         conn.close()
 
 
-# --- OWNERSHIP HELPERS ---
+# Ownership verification helpers
 
 def _verify_project_owner(cursor, project_id, user_email):
     """Returns True if project_id belongs to user_email (fixes issue #8)."""
@@ -541,7 +581,7 @@ def _get_member_project_id(cursor, member_id):
     return row["project_id"] if row else None
 
 
-# --- TASKS API ---
+# Task queries
 
 def get_all_tasks(user_email):
     conn = get_connection()
@@ -619,7 +659,7 @@ def delete_task(task_id, user_email):
         conn.close()
 
 
-# --- CALENDAR API ---
+# Calendar queries
 
 def get_all_calendar_events(user_email):
     conn = get_connection()
@@ -692,7 +732,7 @@ def delete_calendar_event(date_str, user_email):
         conn.close()
 
 
-# --- PROJECTS API ---
+# Project queries
 
 def get_all_projects(user_email):
     conn = get_connection()
@@ -845,7 +885,7 @@ def delete_project(proj_id, user_email):
         conn.close()
 
 
-# --- PROJECT MEMBERS API ---
+# Project member queries
 
 def get_project_members(project_id, user_email):
     """Ownership-verified member fetch (fixes issue #8)."""
@@ -912,6 +952,75 @@ def get_project_members(project_id, user_email):
         return members
     finally:
         conn.close()
+
+def get_all_project_members(user_email):
+    """Fetch all members across all projects owned by the user."""
+    conn = get_connection()
+    try:
+        cursor = get_cursor(conn)
+        marker = "%s" if DATABASE_URL else "?"
+
+        cursor.execute(f"""
+            SELECT pm.*, p.title as project_title 
+            FROM project_members pm
+            JOIN projects p ON pm.project_id = p.id
+            WHERE p.user_email = {marker}
+        """, (user_email,))
+        rows = cursor.fetchall()
+
+        cursor.execute(f"""
+            SELECT ml.member_id, ml.type, ml.amount
+            FROM member_logs ml
+            JOIN project_members pm ON ml.member_id = pm.id
+            JOIN projects p ON pm.project_id = p.id
+            WHERE p.user_email = {marker}
+        """, (user_email,))
+        all_logs = cursor.fetchall()
+
+        logs_by_member = {}
+        for l in all_logs:
+            m_id = l["member_id"]
+            if m_id not in logs_by_member:
+                logs_by_member[m_id] = []
+            logs_by_member[m_id].append(l)
+
+        members = []
+        for r in list(rows):
+            member_id = r["id"]
+            logs = logs_by_member.get(member_id, [])
+
+            if len(logs) > 0:
+                shifts_done = sum(1 for l in logs if l["type"] == "shift")
+                holidays = sum(1 for l in logs if l["type"] == "holiday")
+                money_paid = 0
+                for l in logs:
+                    if l["type"] == "payment":
+                        try:
+                            money_paid += int(float(l["amount"]))
+                        except (ValueError, TypeError):
+                            pass
+            else:
+                shifts_done = r["shifts_done"] if r["shifts_done"] is not None else 0
+                holidays = r["holidays"] if r["holidays"] is not None else 0
+                money_paid = r["money_paid"] if r["money_paid"] is not None else 0
+
+            members.append({
+                "id": r["id"],
+                "project_id": r["project_id"],
+                "project_title": r["project_title"],
+                "name": r["name"],
+                "role": r["role"],
+                "contact_info": r["contact_info"],
+                "total_shifts": r["total_shifts"],
+                "shift_rate": r["shift_rate"],
+                "shifts_done": shifts_done,
+                "holidays": holidays,
+                "money_paid": money_paid
+            })
+        return members
+    finally:
+        conn.close()
+
 
 
 def save_project_member(member, user_email):
@@ -995,7 +1104,7 @@ def delete_project_member(member_id, user_email):
         conn.close()
 
 
-# --- PROJECT PAYMENTS HELPERS ---
+# Payment queries
 
 def get_project_payments(project_id, user_email):
     """Ownership-verified payment fetch (fixes issue #8)."""
@@ -1076,7 +1185,7 @@ def delete_project_payment(payment_id, user_email):
         conn.close()
 
 
-# --- MEMBER LOGS HELPERS ---
+# Member log queries
 
 def get_member_logs(member_id, user_email):
     """Ownership-verified log fetch (fixes issue #8)."""
@@ -1160,7 +1269,7 @@ def delete_member_log(log_id, user_email):
         conn.close()
 
 
-# --- SITE PHOTOS HELPERS ---
+# Site photo queries
 
 def get_project_photos(project_id, user_email):
     """Ownership-verified photo fetch (fixes issue #8)."""
@@ -1239,5 +1348,71 @@ def delete_project_photo(photo_id, user_email):
         conn.close()
 
 
+# AI estimation queries
+
+def get_all_estimations(user_email):
+    conn = get_connection()
+    try:
+        cursor = get_cursor(conn)
+        marker = "%s" if DATABASE_URL else "?"
+        cursor.execute(f"SELECT * FROM project_estimations WHERE user_email = {marker} ORDER BY created_at DESC", (user_email,))
+        rows = cursor.fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def save_estimation(est, user_email):
+    conn = get_connection()
+    try:
+        cursor = get_cursor(conn)
+        if DATABASE_URL:
+            cursor.execute('''
+                INSERT INTO project_estimations (id, user_email, project_type, plot_size, built_up_area, number_of_floors, location, material_preference, additional_notes, estimation_json, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                    project_type = EXCLUDED.project_type,
+                    plot_size = EXCLUDED.plot_size,
+                    built_up_area = EXCLUDED.built_up_area,
+                    number_of_floors = EXCLUDED.number_of_floors,
+                    location = EXCLUDED.location,
+                    material_preference = EXCLUDED.material_preference,
+                    additional_notes = EXCLUDED.additional_notes,
+                    estimation_json = EXCLUDED.estimation_json,
+                    created_at = EXCLUDED.created_at
+            ''', (
+                est["id"], user_email, est["project_type"], str(est["plot_size"]), str(est["built_up_area"]),
+                str(est["number_of_floors"]), est["location"], est["material_preference"],
+                est.get("additional_notes", ""), est["estimation_json"], est["created_at"]
+            ))
+        else:
+            cursor.execute('''
+                INSERT OR REPLACE INTO project_estimations (id, user_email, project_type, plot_size, built_up_area, number_of_floors, location, material_preference, additional_notes, estimation_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (
+                est["id"], user_email, est["project_type"], str(est["plot_size"]), str(est["built_up_area"]),
+                str(est["number_of_floors"]), est["location"], est["material_preference"],
+                est.get("additional_notes", ""), est["estimation_json"], est["created_at"]
+            ))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_estimation(est_id, user_email):
+    conn = get_connection()
+    try:
+        cursor = get_cursor(conn)
+        marker = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"DELETE FROM project_estimations WHERE id = {marker} AND user_email = {marker}",
+            (est_id, user_email)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 # Initialize DB on import
 init_db()
+

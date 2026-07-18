@@ -1,8 +1,10 @@
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QHBoxLayout, QInputDialog
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QHBoxLayout, QInputDialog, QDialog, QFrame, QScrollArea, QMessageBox
 from ui.components.team_member_form import TeamMemberFormDialog
 from PySide6.QtCore import Qt, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
 from styles.theme import Theme
+import db.database as db
+from api import call_gemini_project_insights
 
 class ProjectWorkspaceView(QWidget):
     back_requested = Signal()
@@ -65,6 +67,24 @@ class ProjectWorkspaceView(QWidget):
         delete_btn.setCursor(Qt.PointingHandCursor)
         delete_btn.clicked.connect(lambda: self.delete_requested.emit(self.project_data))
         
+        ai_btn = QPushButton("✨ AI Builder Insights")
+        ai_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {Theme.ACCENT_COLOR};
+                color: #FFFFFF;
+                font-weight: bold;
+                border: none;
+                border-radius: 6px;
+                padding: 6px 14px;
+            }}
+            QPushButton:hover {{
+                background-color: {Theme.ACCENT_COLOR_HOVER};
+            }}
+        """)
+        ai_btn.setCursor(Qt.PointingHandCursor)
+        ai_btn.clicked.connect(self.show_ai_insights)
+
+        header_layout.addWidget(ai_btn)
         header_layout.addWidget(edit_btn)
         header_layout.addWidget(delete_btn)
         
@@ -268,3 +288,82 @@ class ProjectWorkspaceView(QWidget):
             }
                 
             self.refresh_team_list()
+
+    def show_ai_insights(self):
+        try:
+            user_email = self.project_data.get("user_email", "admin@planix.com")
+            all_tasks = db.get_all_tasks(user_email)
+            proj_id = str(self.project_data.get("id", ""))
+            proj_title = self.project_data.get("title", "")
+            proj_tasks = [t for t in all_tasks if str(t.get("project_id")) == proj_id or t.get("project_id") == proj_title]
+            total_tasks = len(proj_tasks)
+            completed_tasks = sum(1 for t in proj_tasks if t.get("completed"))
+            
+            members = db.get_project_members(proj_id, user_email)
+            total_members = len(members) if members else 0
+            
+            res = call_gemini_project_insights(self.project_data, total_tasks, completed_tasks, total_members)
+            
+            dlg = QDialog(self)
+            dlg.setWindowTitle("✨ AI Builder Insights & Health Check")
+            dlg.resize(650, 500)
+            dlg.setStyleSheet(f"background-color: {Theme.BG_COLOR_CARD}; color: {Theme.TEXT_COLOR_PRIMARY};")
+            
+            layout = QVBoxLayout(dlg)
+            
+            header_lbl = QLabel(f"<b>Overall Health: {res.get('status_summary')}</b> (Score: {res.get('health_score')}/100)")
+            header_lbl.setStyleSheet(f"font-size: 18px; color: {Theme.ACCENT_COLOR}; padding: 10px 0;")
+            layout.addWidget(header_lbl)
+            
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setStyleSheet("border: none; background-color: transparent;")
+            
+            content_w = QWidget()
+            c_layout = QVBoxLayout(content_w)
+            
+            fin = res.get("financial_analysis", {})
+            fin_lbl = QLabel(f"<b>💰 Cost & Budget Audit ({fin.get('status')})</b><br>{fin.get('commentary')}<br><i>Projected Final Cost: {fin.get('projected_final_cost', 'N/A')}</i>")
+            fin_lbl.setWordWrap(True)
+            fin_lbl.setStyleSheet(f"background-color: {Theme.BG_COLOR_MAIN}; padding: 12px; border-radius: 8px; margin-bottom: 10px;")
+            c_layout.addWidget(fin_lbl)
+            
+            sch = res.get("schedule_analysis", {})
+            sch_lbl = QLabel(f"<b>⏱ Schedule Audit ({sch.get('status')} — {sch.get('completion_percentage')}% Done)</b><br>{sch.get('commentary')}")
+            sch_lbl.setWordWrap(True)
+            sch_lbl.setStyleSheet(f"background-color: {Theme.BG_COLOR_MAIN}; padding: 12px; border-radius: 8px; margin-bottom: 10px;")
+            c_layout.addWidget(sch_lbl)
+            
+            tips_title = QLabel("<b>💡 Builder Insider Recommendations:</b>")
+            tips_title.setStyleSheet(f"color: {Theme.ACCENT_COLOR}; font-size: 15px; margin-top: 10px;")
+            c_layout.addWidget(tips_title)
+            
+            for tip in res.get("insider_tips", []):
+                t_lbl = QLabel(f"<b>[{tip.get('category')}] {tip.get('title')}</b><br>{tip.get('tip')}")
+                t_lbl.setWordWrap(True)
+                t_lbl.setStyleSheet(f"background-color: {Theme.BG_COLOR_MAIN}; border-left: 4px solid {Theme.ACCENT_COLOR}; padding: 10px; border-radius: 6px; margin-top: 6px;")
+                c_layout.addWidget(t_lbl)
+                
+            actions = res.get("action_items", [])
+            if actions:
+                act_title = QLabel("<b>⚠️ Immediate Action Items:</b>")
+                act_title.setStyleSheet("color: #E06C75; font-size: 14px; margin-top: 10px;")
+                c_layout.addWidget(act_title)
+                for act in actions:
+                    a_lbl = QLabel(f"• {act}")
+                    a_lbl.setWordWrap(True)
+                    a_lbl.setStyleSheet("color: #E06C75; margin-left: 10px;")
+                    c_layout.addWidget(a_lbl)
+                    
+            scroll.setWidget(content_w)
+            layout.addWidget(scroll)
+            
+            btn_close = QPushButton("Close")
+            btn_close.setStyleSheet(Theme.SIDEBAR_BTN_STYLE)
+            btn_close.clicked.connect(dlg.accept)
+            layout.addWidget(btn_close)
+            
+            dlg.exec()
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"Failed to generate AI Builder Insights:\n{str(e)}")
+

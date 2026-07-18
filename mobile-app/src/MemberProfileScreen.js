@@ -30,7 +30,7 @@ export default function MemberProfileScreen({ route, navigation }) {
     });
     const [exportModalVisible, setExportModalVisible] = useState(false);
     const isFocused = useIsFocused();
-    const { currency } = useCurrency();
+    const { currency, formatAmount } = useCurrency();
     const { theme } = useThemeContext();
     const styles = getStyles(theme);
 
@@ -198,15 +198,15 @@ export default function MemberProfileScreen({ route, navigation }) {
 
                 <View style={styles.statBox}>
                     <Text style={styles.statLabel}>Rate/Shift</Text>
-                    <Text style={styles.statValue}>{currency.symbol}{shiftRate}</Text>
+                    <Text style={styles.statValue}>{formatAmount(shiftRate)}</Text>
                 </View>
                 <View style={[styles.statBox, { flex: 2 }]}>
                     <Text style={styles.statLabel}>Total Paid</Text>
-                    <Text style={styles.statValue}>{currency.symbol}{moneyPaid}</Text>
+                    <Text style={styles.statValue}>{formatAmount(moneyPaid)}</Text>
                 </View>
                 <View style={[styles.statBox, { flex: 2 }]}>
                     <Text style={styles.statLabel}>Pending Amount</Text>
-                    <Text style={[styles.statValue, { color: moneyPending >= 0 ? theme.warning : theme.danger }]}>{currency.symbol}{moneyPending}</Text>
+                    <Text style={[styles.statValue, { color: moneyPending >= 0 ? theme.warning : theme.danger }]}>{formatAmount(moneyPending)}</Text>
                 </View>
             </View>
 
@@ -248,7 +248,7 @@ export default function MemberProfileScreen({ route, navigation }) {
                                 </View>
                                 <View style={styles.logRight}>
                                     {log.type === 'payment' && (
-                                        <Text style={styles.logAmount}>{currency.symbol}{parseFloat(log.amount).toLocaleString()}</Text>
+                                        <Text style={styles.logAmount}>{formatAmount(log.amount)}</Text>
                                     )}
                                     <TouchableOpacity onPress={() => handleDeleteLog(log.id)} style={{ padding: 4 }}>
                                         <Ionicons name="trash-outline" size={16} color={theme.danger} />

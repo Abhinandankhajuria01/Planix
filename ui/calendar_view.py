@@ -25,7 +25,7 @@ class CalendarView(QWidget):
         main_layout = QHBoxLayout()
         self.layout.addLayout(main_layout)
         
-        # --- Left: Calendar ---
+        # Calendar widget
         self.calendar = QCalendarWidget()
         self.calendar.setGridVisible(True)
         self.calendar.setStyleSheet(f"""
@@ -56,7 +56,7 @@ class CalendarView(QWidget):
         self.calendar.clicked.connect(self.on_date_selected)
         main_layout.addWidget(self.calendar, stretch=2)
         
-        # --- Right: Details Panel ---
+        # Details panel
         details_frame = QFrame()
         details_frame.setStyleSheet(f"""
             QFrame {{

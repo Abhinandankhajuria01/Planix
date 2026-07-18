@@ -11,6 +11,7 @@ from ui.project_workspace_view import ProjectWorkspaceView
 from ui.profile_view import ProfileView
 from ui.user_profile_view import UserProfileView
 from ui.settings_view import SettingsView
+from ui.estimation_view import AIEstimationView
 from ui.components.project_form import ProjectFormDialog
 from ui.tasks_view import TasksView
 from ui.calendar_view import CalendarView
@@ -195,6 +196,9 @@ class HomeView(QWidget):
         self.user_profile_view = UserProfileView()
         self.content_area.addWidget(self.user_profile_view)
         
+        self.estimation_view = AIEstimationView()
+        self.content_area.addWidget(self.estimation_view)
+        
         self.settings_view = SettingsView()
         self.content_area.addWidget(self.settings_view)
         
@@ -342,6 +346,9 @@ class HomeView(QWidget):
             self.nav_drawer.handle_nav_click("All Projects")
         elif item_name == "Tasks":
             self.content_area.setCurrentWidget(self.tasks_view)
+        elif item_name == "AI Estimation":
+            self.estimation_view.show_list_mode()
+            self.content_area.setCurrentWidget(self.estimation_view)
         elif item_name == "Calendar":
             self.content_area.setCurrentWidget(self.calendar_view)
         elif item_name == "Profile":
